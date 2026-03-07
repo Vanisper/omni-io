@@ -6,6 +6,21 @@ class FakeAdapter extends BaseAdapter {
   connectError: unknown = null
   disconnectCount = 0
   readonly writes: Uint8Array[] = []
+  characteristicsByService: Record<string, BleCharacteristic[]> = {
+    service: [
+      {
+        uuid: 'char',
+        properties: {
+          indicate: false,
+          notify: false,
+          read: false,
+          write: true,
+          writeNoResponse: true,
+        },
+      },
+    ],
+  }
+  services: string[] = ['service']
   private readonly scanDevices: BleDevice[]
 
   constructor(scanDevices: BleDevice[]) {
@@ -34,11 +49,11 @@ class FakeAdapter extends BaseAdapter {
   }
 
   async discoverServices(_deviceId: string): Promise<string[]> {
-    return []
+    return this.services
   }
 
-  async discoverCharacteristics(_deviceId: string, _serviceId: string): Promise<BleCharacteristic[]> {
-    return []
+  async discoverCharacteristics(_deviceId: string, serviceId: string): Promise<BleCharacteristic[]> {
+    return this.characteristicsByService[serviceId] ?? []
   }
 
   async write(_deviceId: string, _serviceId: string, _characteristicId: string, data: ArrayBuffer): Promise<void> {
@@ -105,7 +120,35 @@ describe('UniappPrinterDemoFlow', () => {
     await flow.disconnect()
     expect(flow.isConnected).toBe(false)
     expect(flow.currentDeviceId).toBeNull()
-    expect(adapter.disconnectCount).toBe(1)
+    expect(adapter.disconnectCount).toBe(2)
+  })
+
+  it('auto-discovers writable endpoint when uuid config is missing', async () => {
+    const adapter = new FakeAdapter([{ id: 'device-1', name: 'Thermal Printer' }])
+    adapter.services = ['svc-a']
+    adapter.characteristicsByService = {
+      'svc-a': [
+        {
+          uuid: 'char-a',
+          properties: {
+            indicate: false,
+            notify: false,
+            read: false,
+            write: true,
+            writeNoResponse: false,
+          },
+        },
+      ],
+    }
+
+    const flow = new UniappPrinterDemoFlow(adapter, {
+      writeIntervalMs: 0,
+    })
+
+    await flow.connect('device-1')
+    await flow.printTestPage({ orderId: 'AUTO-1' })
+
+    expect(adapter.writes.length).toBeGreaterThan(0)
   })
 
   it('emits user-facing error when connect fails', async () => {

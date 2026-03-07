@@ -39,6 +39,7 @@ interface UniRequestHandlers<TResult> {
 interface UniRequestErrorConfig {
   code: OmniIoErrorCode
   operation: string
+  successErrCodes?: number[]
 }
 
 interface UniBleCharacteristicProperties {
@@ -49,17 +50,110 @@ interface UniBleCharacteristicProperties {
   indicate?: boolean
 }
 
+type UniBleWriteType = Exclude<UniNamespace.WriteBLECharacteristicValueOptions['writeType'], undefined>
+type UniBleErrorCategory =
+  | 'success_or_idempotent'
+  | 'runtime_or_adapter_state'
+  | 'target_not_found_or_invalid'
+  | 'connection_state'
+  | 'capability_not_supported'
+  | 'system_error'
+  | 'unknown'
+
+interface UniBleErrorMeta {
+  category: UniBleErrorCategory
+  description: string
+  name: string
+}
+
 export interface UniAppBleAdapterOptions {
+  enableWriteTypeFallback?: boolean
   readTimeoutMs?: number
+  writeType?: UniBleWriteType
 }
 
 type UniApiMethod<TKey extends keyof UniAppBleApi> = Extract<UniAppBleApi[TKey], (...args: any[]) => any>
 
 const DEFAULT_READ_TIMEOUT_MS = 3000
+const UNI_BLE_ERROR_CODE_PATTERN = /(?:errCode|code)\s*[:=]\s*(-?\d+)/i
+const UNI_BLE_ERROR_META_BY_CODE: Record<number, UniBleErrorMeta> = {
+  0: {
+    category: 'success_or_idempotent',
+    description: '正常',
+    name: 'ok',
+  },
+  [-1]: {
+    category: 'success_or_idempotent',
+    description: '已连接',
+    name: 'already connect',
+  },
+  10000: {
+    category: 'runtime_or_adapter_state',
+    description: '未初始化蓝牙适配器',
+    name: 'not init',
+  },
+  10001: {
+    category: 'runtime_or_adapter_state',
+    description: '当前蓝牙适配器不可用',
+    name: 'not available',
+  },
+  10002: {
+    category: 'target_not_found_or_invalid',
+    description: '没有找到指定设备',
+    name: 'no device',
+  },
+  10003: {
+    category: 'connection_state',
+    description: '连接失败',
+    name: 'connection fail',
+  },
+  10004: {
+    category: 'target_not_found_or_invalid',
+    description: '没有找到指定服务',
+    name: 'no service',
+  },
+  10005: {
+    category: 'target_not_found_or_invalid',
+    description: '没有找到指定特征',
+    name: 'no characteristic',
+  },
+  10006: {
+    category: 'connection_state',
+    description: '当前连接已断开',
+    name: 'no connection',
+  },
+  10007: {
+    category: 'capability_not_supported',
+    description: '当前特征不支持此操作',
+    name: 'property not support',
+  },
+  10008: {
+    category: 'system_error',
+    description: '系统异常',
+    name: 'system error',
+  },
+  10009: {
+    category: 'runtime_or_adapter_state',
+    description: '系统版本不支持 BLE',
+    name: 'system not support',
+  },
+  10012: {
+    category: 'connection_state',
+    description: '连接超时',
+    name: 'operate time out',
+  },
+  10013: {
+    category: 'target_not_found_or_invalid',
+    description: 'deviceId 为空或格式不正确',
+    name: 'invalid_data',
+  },
+}
 
 export class UniAppBleAdapter extends BaseAdapter {
   private readonly uni: UniAppBleApi
+  private readonly preferredWriteType: UniBleWriteType | undefined
   private readonly readTimeoutMs: number
+  private readonly enableWriteTypeFallback: boolean
 
   private initialized = false
   private scanning = false
@@ -74,6 +168,8 @@ export class UniAppBleAdapter extends BaseAdapter {
     super()
     this.uni = this.resolveUniApi(uniApi)
     this.readTimeoutMs = options.readTimeoutMs ?? DEFAULT_READ_TIMEOUT_MS
+    this.preferredWriteType = options.writeType
+    this.enableWriteTypeFallback = options.enableWriteTypeFallback ?? true
   }
 
   async init(): Promise<void> {
@@ -157,6 +253,7 @@ export class UniAppBleAdapter extends BaseAdapter {
     }, {
       code: 'ERR_BLE_CONNECT_FAILED',
       operation: 'createBLEConnection failed',
+      successErrCodes: [-1],
     })
   }
 
@@ -232,19 +329,69 @@ export class UniAppBleAdapter extends BaseAdapter {
   async write(deviceId: string, serviceId: string, characteristicId: string, data: ArrayBuffer): Promise<void> {
     await this.ensureInitialized()
 
+    if (this.preferredWriteType) {
+      await this.writeCharacteristicValue(deviceId, serviceId, characteristicId, data, this.preferredWriteType)
+      return
+    }
+
+    try {
+      await this.writeCharacteristicValue(deviceId, serviceId, characteristicId, data)
+      return
+    } catch (error) {
+      if (!this.enableWriteTypeFallback || !this.isWritePropertyNotSupported(error)) {
+        throw error
+      }
+    }
+
+    const fallbackWriteTypes: UniBleWriteType[] = ['writeNoResponse', 'write']
+    let lastError: unknown
+    for (const writeType of fallbackWriteTypes) {
+      try {
+        await this.writeCharacteristicValue(deviceId, serviceId, characteristicId, data, writeType)
+        return
+      } catch (error) {
+        lastError = error
+        if (!this.isWritePropertyNotSupported(error)) {
+          throw error
+        }
+      }
+    }
+
+    throw lastError
+  }
+
+  private async writeCharacteristicValue(
+    deviceId: string,
+    serviceId: string,
+    characteristicId: string,
+    data: ArrayBuffer,
+    writeType?: UniBleWriteType,
+  ): Promise<void> {
     const writeBleCharacteristicValue = this.requireMethod('writeBLECharacteristicValue')
+
+    const operation = writeType
+      ? `writeBLECharacteristicValue failed (writeType=${writeType})`
+      : 'writeBLECharacteristicValue failed'
+
     await this.request<UniNamespace.StopBluetoothDevicesDiscoverySuccess>(({ success, fail }) => {
-      writeBleCharacteristicValue({
+      const options: UniNamespace.WriteBLECharacteristicValueOptions = {
         deviceId,
         serviceId,
         characteristicId,
         value: this.toUniWriteValue(data),
         success,
         fail,
+      }
+      if (writeType) {
+        options.writeType = writeType
+      }
+
+      writeBleCharacteristicValue({
+        ...options,
       })
     }, {
       code: 'ERR_BLE_WRITE_FAILED',
-      operation: 'writeBLECharacteristicValue failed',
+      operation,
     })
   }
 
@@ -472,7 +619,13 @@ export class UniAppBleAdapter extends BaseAdapter {
       try {
         invoke({
           success: resolve,
-          fail: (error) => reject(this.toError(error, errorConfig)),
+          fail: (error) => {
+            if (this.shouldTreatFailAsSuccess(error, errorConfig)) {
+              resolve({} as TResult)
+              return
+            }
+            reject(this.toError(error, errorConfig))
+          },
         })
       } catch (error) {
         if (error instanceof OmniIoError) {
@@ -502,15 +655,90 @@ export class UniAppBleAdapter extends BaseAdapter {
     })
   }
 
+  private shouldTreatFailAsSuccess(error: UniBleError, errorConfig?: UniRequestErrorConfig): boolean {
+    if (!errorConfig?.successErrCodes?.length) {
+      return false
+    }
+
+    const code = this.resolveUniErrCode(error)
+    if (typeof code !== 'number') {
+      return false
+    }
+
+    return errorConfig.successErrCodes.includes(code)
+  }
+
   private toError(error: UniBleError, errorConfig?: UniRequestErrorConfig): OmniIoError {
+    const uniErrCode = this.resolveUniErrCode(error)
+    const meta = typeof uniErrCode === 'number' ? UNI_BLE_ERROR_META_BY_CODE[uniErrCode] : undefined
     const message = error.errMsg || errorConfig?.operation || 'Unknown uni-app BLE error'
+
     return new OmniIoError(errorConfig?.code ?? 'ERR_UNKNOWN', message, {
       details: {
         operation: errorConfig?.operation,
-        uniErrCode: error.errCode,
+        uniErrCategory: meta?.category ?? 'unknown',
+        uniErrCode,
+        uniErrDescription: meta?.description,
+        uniErrName: meta?.name,
+        uniErrRawCode: error.errCode,
       },
       originalError: error,
     })
+  }
+
+  private isWritePropertyNotSupported(error: unknown): boolean {
+    if (!(error instanceof OmniIoError)) return false
+
+    const uniErrCode = this.parseUniErrCode(error.details?.uniErrCode)
+    if (uniErrCode === 10007) {
+      return true
+    }
+
+    const message = error.message.toLowerCase()
+    return message.includes('property not support')
+  }
+
+  private resolveUniErrCode(error: Pick<UniBleError, 'errCode' | 'errMsg'>): number | undefined {
+    const direct = this.parseUniErrCode(error.errCode)
+    if (typeof direct === 'number') {
+      return direct
+    }
+
+    if (!error.errMsg) {
+      return undefined
+    }
+
+    const match = error.errMsg.match(UNI_BLE_ERROR_CODE_PATTERN)
+    if (!match?.[1]) {
+      return undefined
+    }
+
+    return this.parseUniErrCode(match[1])
+  }
+
+  private parseUniErrCode(value: unknown): number | undefined {
+    if (typeof value === 'number') {
+      if (!Number.isFinite(value)) {
+        return undefined
+      }
+      return Math.trunc(value)
+    }
+
+    if (typeof value !== 'string') {
+      return undefined
+    }
+
+    const trimmed = value.trim()
+    if (!trimmed) {
+      return undefined
+    }
+
+    const parsed = Number(trimmed)
+    if (!Number.isFinite(parsed)) {
+      return undefined
+    }
+
+    return Math.trunc(parsed)
   }
 
   private toUniWriteValue(data: ArrayBuffer): UniNamespace.WriteBLECharacteristicValueOptions['value'] {

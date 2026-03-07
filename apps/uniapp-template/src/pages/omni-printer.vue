@@ -16,8 +16,9 @@ interface DeviceItem {
   rssi?: number
 }
 
-const SERVICE_UUID = '0000FF00-0000-1000-8000-00805F9B34FB'
-const CHARACTERISTIC_UUID = '0000FF01-0000-1000-8000-00805F9B34FB'
+// Optional: leave empty to auto-discover writable endpoint.
+const SERVICE_UUID = ''
+const CHARACTERISTIC_UUID = ''
 
 const status = ref('idle')
 const scanning = ref(false)
@@ -30,20 +31,37 @@ const logs = ref<string[]>([])
 
 const adapter = new UniAppBleAdapter(uni)
 const flow = new UniappPrinterDemoFlow(adapter, {
-  characteristicId: CHARACTERISTIC_UUID,
-  maxWriteRetries: 1,
+  characteristicId: CHARACTERISTIC_UUID || undefined,
+  maxWriteRetries: 3,
   mtu: 20,
-  serviceId: SERVICE_UUID,
-  writeIntervalMs: 5,
+  serviceId: SERVICE_UUID || undefined,
+  writeIntervalMs: 20,
 }, {
   onChunkLog: (event) => {
-    pushLog(`chunk #${event.chunkIndex + 1}/${event.totalChunks} ${event.status} ${event.bytes}B`)
+    const base = `chunk #${event.chunkIndex + 1}/${event.totalChunks} ${event.status} ${event.bytes}B attempt=${event.attempt}`
+    if (event.status === 'error' || event.status === 'retry') {
+      const reason = event.error instanceof Error ? event.error.message : String(event.error)
+      pushLog(`${base} reason=${reason}`)
+      return
+    }
+    pushLog(base)
   },
   onDeviceFound: (device) => {
     pushLog(`found: ${device.name} (${device.id})`)
   },
+  onEndpointResolved: (endpoint) => {
+    pushLog(`resolved endpoint: service=${endpoint.serviceId} characteristic=${endpoint.characteristicId} source=${endpoint.source}`)
+  },
   onError: (view, error) => {
-    pushLog(`[${error.code}] ${view.title} - ${view.action}`)
+    const uniErrCode = error.details?.uniErrCode
+    const reason = typeof uniErrCode === 'number' || typeof uniErrCode === 'string'
+      ? ` uniErrCode=${uniErrCode}`
+      : ''
+    pushLog(`[${error.code}] ${view.title} - ${error.message}${reason}`)
+    if (error.details) {
+      pushLog(`details: ${serializeDetails(error.details)}`)
+    }
+    pushLog(`suggestion: ${view.action}`)
   },
 })
 
@@ -150,6 +168,15 @@ function pushLog(message: string): void {
   logs.value = [`[${time}] ${message}`, ...logs.value].slice(0, 120)
 }
 
+function serializeDetails(details: Record<string, unknown>): string {
+  try {
+    return JSON.stringify(details)
+  }
+  catch {
+    return '[unserializable details]'
+  }
+}
+
 onUnload(() => {
   if (!connected.value)
     return
@@ -164,7 +191,7 @@ onUnload(() => {
         Omni BLE Printer Demo
       </view>
       <view class="hint">
-        修改页面顶部的 UUID 常量后可直连你的打印机。
+        默认自动发现可写特征；如需固定通道，可在页面顶部填写 UUID 常量。
       </view>
 
       <button :disabled="scanning" @click="scanDevices">

@@ -15,8 +15,9 @@ import { UniappPrinterDemoFlow } from '@omni-io/demo-uniapp'
 
 const adapter = new UniAppBleAdapter(uni)
 const demo = new UniappPrinterDemoFlow(adapter, {
-  serviceId: '0000FF00-0000-1000-8000-00805F9B34FB',
-  characteristicId: '0000FF01-0000-1000-8000-00805F9B34FB',
+  // 可选：不传 serviceId/characteristicId 时，连接阶段会自动发现可写通道
+  // serviceId: '0000FF00-0000-1000-8000-00805F9B34FB',
+  // characteristicId: '0000FF01-0000-1000-8000-00805F9B34FB',
 })
 
 const devices = await demo.scan({ durationMs: 3000 })

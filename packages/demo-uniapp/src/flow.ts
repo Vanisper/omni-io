@@ -2,6 +2,7 @@ import {
   OmniIoError,
   type OmniIoErrorCode,
   type BaseAdapter,
+  type BleCharacteristic,
   type BleDevice,
   toOmniIoError,
   toUserFacingError,
@@ -11,11 +12,11 @@ import { EscPosPrinter, PrintJob, type RasterImageData } from '@omni-io/printer-
 import { BleTransport, type BleChunkLog, type BleTransportOptions } from '@omni-io/transport-ble'
 
 export interface DemoBleConfig {
-  characteristicId: string
+  characteristicId?: string
   maxWriteRetries?: number
   mtu?: number
   retryDelayMs?: number
-  serviceId: string
+  serviceId?: string
   writeIntervalMs?: number
 }
 
@@ -34,7 +35,14 @@ export interface DemoPrintOptions {
 export interface DemoHooks {
   onChunkLog?: (event: BleChunkLog) => void
   onDeviceFound?: (device: BleDevice) => void
+  onEndpointResolved?: (endpoint: DemoResolvedBleEndpoint) => void
   onError?: (view: UserFacingError, error: OmniIoError) => void
+}
+
+export interface DemoResolvedBleEndpoint {
+  characteristicId: string
+  serviceId: string
+  source: 'auto' | 'configured'
 }
 
 const DEFAULT_SCAN_DURATION_MS = 3_000
@@ -87,10 +95,18 @@ export class UniappPrinterDemoFlow {
   }
 
   async connect(deviceId: string): Promise<void> {
+    let resolvedEndpoint: DemoResolvedBleEndpoint
+    try {
+      resolvedEndpoint = await this.resolveEndpointWithProbeConnection(deviceId)
+    } catch (error) {
+      throw this.raise(error, 'ERR_BLE_CONNECT_FAILED', 'Failed to connect BLE device')
+    }
+    this.hooks.onEndpointResolved?.(resolvedEndpoint)
+
     const transportOptions: BleTransportOptions = {
-      characteristicId: this.bleConfig.characteristicId,
+      characteristicId: resolvedEndpoint.characteristicId,
       deviceId,
-      serviceId: this.bleConfig.serviceId,
+      serviceId: resolvedEndpoint.serviceId,
     }
 
     if (typeof this.bleConfig.mtu === 'number') {
@@ -117,6 +133,23 @@ export class UniappPrinterDemoFlow {
       this.connectedDeviceId = deviceId
     } catch (error) {
       throw this.raise(error, 'ERR_BLE_CONNECT_FAILED', 'Failed to connect BLE device')
+    }
+  }
+
+  private async resolveEndpointWithProbeConnection(deviceId: string): Promise<DemoResolvedBleEndpoint> {
+    let probeConnected = false
+    try {
+      await this.adapter.connect(deviceId)
+      probeConnected = true
+      return await this.resolveEndpoint(deviceId)
+    } finally {
+      if (probeConnected) {
+        try {
+          await this.adapter.disconnect(deviceId)
+        } catch {
+          // Ignore probe disconnect errors; real transport connect will handle state next.
+        }
+      }
     }
   }
 
@@ -195,6 +228,115 @@ export class UniappPrinterDemoFlow {
     this.hooks.onError?.(view, normalized)
     return normalized
   }
+
+  private async resolveEndpoint(deviceId: string): Promise<DemoResolvedBleEndpoint> {
+    const configuredServiceId = normalizeUuid(this.bleConfig.serviceId)
+    const configuredCharacteristicId = normalizeUuid(this.bleConfig.characteristicId)
+    const hasConfiguredEndpoint = Boolean(configuredServiceId && configuredCharacteristicId)
+
+    const services = await this.adapter.discoverServices(deviceId)
+    if (services.length === 0) {
+      throw new OmniIoError('ERR_BLE_DISCOVER_SERVICES_FAILED', 'No BLE services discovered from target device', {
+        details: {
+          configuredCharacteristicId,
+          configuredServiceId,
+          deviceId,
+        },
+      })
+    }
+
+    const targetServiceIds = configuredServiceId
+      ? services.filter((serviceId) => this.sameUuid(serviceId, configuredServiceId))
+      : services
+
+    if (configuredServiceId && targetServiceIds.length === 0) {
+      throw new OmniIoError('ERR_BLE_DISCOVER_SERVICES_FAILED', `Target service not found: ${configuredServiceId}`, {
+        details: {
+          configuredCharacteristicId,
+          configuredServiceId,
+          deviceId,
+          discoveredServices: services,
+        },
+      })
+    }
+
+    const candidates: DemoResolvedBleEndpoint[] = []
+    const discoveredByService: Record<string, Array<{ uuid: string; writable: boolean; writeNoResponse: boolean }>> = {}
+
+    for (const serviceId of targetServiceIds) {
+      const characteristics = await this.adapter.discoverCharacteristics(deviceId, serviceId)
+      discoveredByService[serviceId] = characteristics.map((item) => ({
+        uuid: item.uuid,
+        writable: Boolean(item.properties.write),
+        writeNoResponse: Boolean(item.properties.writeNoResponse),
+      }))
+
+      for (const characteristic of characteristics) {
+        if (configuredCharacteristicId && !this.sameUuid(characteristic.uuid, configuredCharacteristicId)) {
+          continue
+        }
+        if (!this.isWritable(characteristic)) {
+          continue
+        }
+
+        candidates.push({
+          characteristicId: characteristic.uuid,
+          serviceId,
+          source: hasConfiguredEndpoint ? 'configured' : 'auto',
+        })
+      }
+    }
+
+    if (configuredCharacteristicId && candidates.length === 0) {
+      throw new OmniIoError('ERR_BLE_DISCOVER_CHARACTERISTICS_FAILED', `Target characteristic not found: ${configuredCharacteristicId}`, {
+        details: {
+          configuredCharacteristicId,
+          configuredServiceId,
+          deviceId,
+          discoveredByService,
+        },
+      })
+    }
+
+    if (candidates.length === 0) {
+      throw new OmniIoError('ERR_BLE_WRITE_FAILED', 'No writable characteristic discovered from target device', {
+        details: {
+          configuredCharacteristicId,
+          configuredServiceId,
+          deviceId,
+          discoveredByService,
+        },
+      })
+    }
+
+    const preferred = candidates.find((item) => {
+      const list = discoveredByService[item.serviceId] ?? []
+      const matched = list.find((row) => this.sameUuid(row.uuid, item.characteristicId))
+      return Boolean(matched?.writable)
+    })
+
+    const first = candidates[0]
+    if (!first) {
+      throw new OmniIoError('ERR_BLE_WRITE_FAILED', 'No writable characteristic discovered from target device', {
+        details: {
+          configuredCharacteristicId,
+          configuredServiceId,
+          deviceId,
+          discoveredByService,
+        },
+      })
+    }
+
+    return preferred ?? first
+  }
+
+  private isWritable(characteristic: BleCharacteristic): boolean {
+    return Boolean(characteristic.properties.write || characteristic.properties.writeNoResponse)
+  }
+
+  private sameUuid(left: string, right: string): boolean {
+    return normalizeUuid(left) === normalizeUuid(right)
+  }
 }
 
 function sleep(ms: number): Promise<void> {
@@ -225,4 +367,11 @@ function formatDateTime(date: Date): string {
   const min = String(date.getMinutes()).padStart(2, '0')
   const sec = String(date.getSeconds()).padStart(2, '0')
   return `${y}-${m}-${d} ${h}:${min}:${sec}`
+}
+
+function normalizeUuid(value: string | undefined): string | null {
+  if (!value) return null
+  const trimmed = value.trim()
+  if (!trimmed) return null
+  return trimmed.toUpperCase()
 }
