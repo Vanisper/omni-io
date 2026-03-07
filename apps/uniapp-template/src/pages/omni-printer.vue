@@ -1,0 +1,296 @@
+<script setup lang="ts">
+import { onUnload } from '@dcloudio/uni-app'
+import { UniAppBleAdapter } from '@omni-io/adapter-uniapp'
+import { UniappPrinterDemoFlow } from '@omni-io/demo-uniapp'
+import { computed, ref } from 'vue'
+
+definePage({
+  style: {
+    navigationBarTitleText: 'Omni BLE Print',
+  },
+})
+
+interface DeviceItem {
+  id: string
+  name: string
+  rssi?: number
+}
+
+const SERVICE_UUID = '0000FF00-0000-1000-8000-00805F9B34FB'
+const CHARACTERISTIC_UUID = '0000FF01-0000-1000-8000-00805F9B34FB'
+
+const status = ref('idle')
+const scanning = ref(false)
+const connecting = ref(false)
+const printing = ref(false)
+const connected = ref(false)
+const devices = ref<DeviceItem[]>([])
+const selectedDeviceId = ref('')
+const logs = ref<string[]>([])
+
+const adapter = new UniAppBleAdapter(uni)
+const flow = new UniappPrinterDemoFlow(adapter, {
+  characteristicId: CHARACTERISTIC_UUID,
+  maxWriteRetries: 1,
+  mtu: 20,
+  serviceId: SERVICE_UUID,
+  writeIntervalMs: 5,
+}, {
+  onChunkLog: (event) => {
+    pushLog(`chunk #${event.chunkIndex + 1}/${event.totalChunks} ${event.status} ${event.bytes}B`)
+  },
+  onDeviceFound: (device) => {
+    pushLog(`found: ${device.name} (${device.id})`)
+  },
+  onError: (view, error) => {
+    pushLog(`[${error.code}] ${view.title} - ${view.action}`)
+  },
+})
+
+const canConnect = computed(() => {
+  return selectedDeviceId.value.length > 0 && !connecting.value && !connected.value
+})
+
+async function scanDevices(): Promise<void> {
+  scanning.value = true
+  status.value = 'scanning'
+  pushLog('start scan...')
+
+  try {
+    const found = await flow.scan({ durationMs: 3000 })
+    devices.value = found
+    if (!selectedDeviceId.value && found.length > 0) {
+      selectedDeviceId.value = found[0]?.id ?? ''
+    }
+    pushLog(`scan done, found ${found.length} device(s)`)
+    status.value = 'scan-done'
+  }
+  catch {
+    status.value = 'scan-failed'
+  }
+  finally {
+    scanning.value = false
+  }
+}
+
+function selectDevice(deviceId: string): void {
+  selectedDeviceId.value = deviceId
+  pushLog(`selected: ${deviceId}`)
+}
+
+async function connectDevice(): Promise<void> {
+  if (!selectedDeviceId.value)
+    return
+
+  connecting.value = true
+  status.value = 'connecting'
+  pushLog(`connect ${selectedDeviceId.value}...`)
+
+  try {
+    await flow.connect(selectedDeviceId.value)
+    connected.value = true
+    status.value = 'connected'
+    pushLog('connected')
+  }
+  catch {
+    status.value = 'connect-failed'
+  }
+  finally {
+    connecting.value = false
+  }
+}
+
+async function printTest(): Promise<void> {
+  if (!connected.value)
+    return
+
+  printing.value = true
+  status.value = 'printing'
+  pushLog('print test page...')
+
+  try {
+    await flow.printTestPage({
+      businessName: 'Omni-IO UniApp',
+      orderId: `UNI-${Date.now()}`,
+      useDithering: true,
+    })
+    status.value = 'print-success'
+    pushLog('print success')
+    uni.showToast({ icon: 'success', title: '打印成功' })
+  }
+  catch {
+    status.value = 'print-failed'
+  }
+  finally {
+    printing.value = false
+  }
+}
+
+async function disconnectDevice(): Promise<void> {
+  if (!connected.value)
+    return
+  pushLog('disconnect...')
+  try {
+    await flow.disconnect()
+    connected.value = false
+    status.value = 'disconnected'
+    pushLog('disconnected')
+  }
+  catch {
+    status.value = 'disconnect-failed'
+  }
+}
+
+function clearLogs(): void {
+  logs.value = []
+}
+
+function pushLog(message: string): void {
+  const time = new Date().toISOString().slice(11, 19)
+  logs.value = [`[${time}] ${message}`, ...logs.value].slice(0, 120)
+}
+
+onUnload(() => {
+  if (!connected.value)
+    return
+  void flow.disconnect()
+})
+</script>
+
+<template>
+  <view class="page">
+    <view class="card">
+      <view class="title">
+        Omni BLE Printer Demo
+      </view>
+      <view class="hint">
+        修改页面顶部的 UUID 常量后可直连你的打印机。
+      </view>
+
+      <button :disabled="scanning" @click="scanDevices">
+        {{ scanning ? '扫描中...' : '扫描设备（3秒）' }}
+      </button>
+
+      <view class="device-list">
+        <view
+          v-for="device in devices"
+          :key="device.id"
+          class="device-item"
+          :class="{ selected: selectedDeviceId === device.id }"
+          @click="selectDevice(device.id)"
+        >
+          <view class="name">
+            {{ device.name || 'Unnamed Device' }}
+          </view>
+          <view class="id">
+            {{ device.id }}
+          </view>
+          <view v-if="typeof device.rssi === 'number'" class="rssi">
+            RSSI: {{ device.rssi }}
+          </view>
+        </view>
+      </view>
+
+      <button :disabled="!canConnect" @click="connectDevice">
+        连接已选设备
+      </button>
+      <button :disabled="!connected || printing" @click="printTest">
+        {{ printing ? '打印中...' : '打印测试页' }}
+      </button>
+      <button :disabled="!connected" @click="disconnectDevice">
+        断开连接
+      </button>
+      <button @click="clearLogs">
+        清空日志
+      </button>
+
+      <view class="status">
+        状态：{{ status }}
+      </view>
+    </view>
+
+    <view class="card logs">
+      <view class="title">
+        运行日志
+      </view>
+      <scroll-view scroll-y class="log-scroll">
+        <view v-for="(log, index) in logs" :key="index" class="log-item">
+          {{ log }}
+        </view>
+      </scroll-view>
+    </view>
+  </view>
+</template>
+
+<style scoped lang="scss">
+.page {
+  min-height: 100vh;
+  padding: 24rpx;
+  background: #f5f7fb;
+}
+
+.card {
+  margin-bottom: 24rpx;
+  padding: 20rpx;
+  background: #fff;
+  border-radius: 16rpx;
+  box-shadow: 0 8rpx 20rpx rgb(0 0 0 / 6%);
+}
+
+.title {
+  margin-bottom: 12rpx;
+  font-size: 34rpx;
+  font-weight: 600;
+}
+
+.hint {
+  margin-bottom: 16rpx;
+  font-size: 24rpx;
+  color: #667085;
+}
+
+.device-list {
+  margin: 16rpx 0;
+}
+
+.device-item {
+  margin-bottom: 12rpx;
+  padding: 14rpx;
+  border: 2rpx solid #e5e7eb;
+  border-radius: 12rpx;
+}
+
+.device-item.selected {
+  border-color: #2563eb;
+  background: #eff6ff;
+}
+
+.name {
+  font-size: 28rpx;
+  font-weight: 600;
+}
+
+.id,
+.rssi,
+.status {
+  margin-top: 6rpx;
+  font-size: 22rpx;
+  color: #475467;
+}
+
+.logs {
+  margin-bottom: 0;
+}
+
+.log-scroll {
+  max-height: 360rpx;
+}
+
+.log-item {
+  margin-bottom: 8rpx;
+  padding-bottom: 8rpx;
+  font-size: 22rpx;
+  color: #334155;
+  border-bottom: 1rpx dashed #e2e8f0;
+}
+</style>
