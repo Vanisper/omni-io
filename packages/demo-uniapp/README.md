@@ -30,6 +30,42 @@ await demo.printTestPage({
 await demo.disconnect()
 ```
 
+## 打印图片示例
+
+```ts
+function createImageSample(width = 192, height = 96) {
+  const data = new Uint8ClampedArray(width * height * 4)
+  const centerX = Math.floor(width / 2)
+  const centerY = Math.floor(height / 2)
+
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const offset = (y * width + x) * 4
+      const inBorder = x < 2 || y < 2 || x >= width - 2 || y >= height - 2
+      const inCross = Math.abs(x - centerX) < 2 || Math.abs(y - centerY) < 2
+      const black = inBorder || inCross
+      const value = black ? 0 : 255
+
+      data[offset] = value
+      data[offset + 1] = value
+      data[offset + 2] = value
+      data[offset + 3] = 255
+    }
+  }
+
+  return { data, width, height }
+}
+
+await demo.printTestPage({
+  businessName: 'Omni-IO Image Demo',
+  encoding: 'gb18030',
+  image: createImageSample(),
+  imageMaxWidth: 384,
+  orderId: `IMG-${Date.now()}`,
+  useDithering: true,
+})
+```
+
 ## 稳定性回归（20 次）
 
 ```ts
