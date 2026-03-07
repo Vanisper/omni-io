@@ -7,10 +7,26 @@ export interface BleDevice {
 export interface BleCharacteristic {
   uuid: string
   properties: {
-    read: boolean
-    write: boolean
-    notify: boolean
-    indicate: boolean
+    /**
+    * 回包
+    */
+    indicate: boolean;
+    /**
+     * 订阅
+     */
+    notify: boolean;
+    /**
+     * 读
+     */
+    read: boolean;
+    /**
+     * 写
+     */
+    write: boolean;
+    /**
+     * 无回复写
+     */
+    writeNoResponse: boolean;
   }
 }
 

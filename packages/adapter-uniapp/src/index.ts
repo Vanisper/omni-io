@@ -1,9 +1,35 @@
 import { BaseAdapter, OmniIoError, type BleCharacteristic, type BleDevice, type OmniIoErrorCode } from '@omni-io/core'
 
-interface UniBleError {
-  errCode?: number
-  errMsg?: string
+type UniBleError = UniNamespace.GeneralCallbackResult & {
+  errCode?: number | string
 }
+
+const REQUIRED_RUNTIME_METHODS = [
+  'openBluetoothAdapter',
+  'startBluetoothDevicesDiscovery',
+  'stopBluetoothDevicesDiscovery',
+  'onBluetoothDeviceFound',
+  'createBLEConnection',
+  'closeBLEConnection',
+  'getBLEDeviceServices',
+  'getBLEDeviceCharacteristics',
+  'writeBLECharacteristicValue',
+  'readBLECharacteristicValue',
+  'notifyBLECharacteristicValueChange',
+  'onBLECharacteristicValueChange',
+] as const
+
+type UniAppBleRequiredApi = Pick<
+  UniNamespace.Uni,
+  | typeof REQUIRED_RUNTIME_METHODS[number]
+>
+
+type UniAppBleOptionalApi = Pick<
+  UniNamespace.Uni,
+  'closeBluetoothAdapter' | 'offBluetoothDeviceFound' | 'offBLECharacteristicValueChange'
+>
+
+export type UniAppBleApi = UniAppBleRequiredApi & Partial<UniAppBleOptionalApi>
 
 interface UniRequestHandlers<TResult> {
   success: (res: TResult) => void
@@ -15,84 +41,6 @@ interface UniRequestErrorConfig {
   operation: string
 }
 
-interface UniOpenBluetoothAdapterOptions {
-  success?: (res: Record<string, unknown>) => void
-  fail?: (error: UniBleError) => void
-}
-
-interface UniCloseBluetoothAdapterOptions {
-  success?: (res: Record<string, unknown>) => void
-  fail?: (error: UniBleError) => void
-}
-
-interface UniStartBluetoothDevicesDiscoveryOptions {
-  allowDuplicatesKey?: boolean
-  services?: string[]
-  success?: (res: Record<string, unknown>) => void
-  fail?: (error: UniBleError) => void
-}
-
-interface UniStopBluetoothDevicesDiscoveryOptions {
-  success?: (res: Record<string, unknown>) => void
-  fail?: (error: UniBleError) => void
-}
-
-interface UniCreateBleConnectionOptions {
-  deviceId: string
-  timeout?: number
-  success?: (res: Record<string, unknown>) => void
-  fail?: (error: UniBleError) => void
-}
-
-interface UniCloseBleConnectionOptions {
-  deviceId: string
-  success?: (res: Record<string, unknown>) => void
-  fail?: (error: UniBleError) => void
-}
-
-interface UniGetBleDeviceServicesOptions {
-  deviceId: string
-  success?: (res: { services?: UniBleService[] }) => void
-  fail?: (error: UniBleError) => void
-}
-
-interface UniGetBleDeviceCharacteristicsOptions {
-  deviceId: string
-  serviceId: string
-  success?: (res: { characteristics?: UniBleCharacteristic[] }) => void
-  fail?: (error: UniBleError) => void
-}
-
-interface UniWriteBleCharacteristicValueOptions {
-  deviceId: string
-  serviceId: string
-  characteristicId: string
-  value: ArrayBuffer
-  success?: (res: Record<string, unknown>) => void
-  fail?: (error: UniBleError) => void
-}
-
-interface UniReadBleCharacteristicValueOptions {
-  deviceId: string
-  serviceId: string
-  characteristicId: string
-  success?: (res: { value?: unknown }) => void
-  fail?: (error: UniBleError) => void
-}
-
-interface UniNotifyBleCharacteristicValueChangeOptions {
-  deviceId: string
-  serviceId: string
-  characteristicId: string
-  state: boolean
-  success?: (res: Record<string, unknown>) => void
-  fail?: (error: UniBleError) => void
-}
-
-interface UniBleService {
-  uuid: string
-}
-
 interface UniBleCharacteristicProperties {
   read?: boolean
   write?: boolean
@@ -101,51 +49,11 @@ interface UniBleCharacteristicProperties {
   indicate?: boolean
 }
 
-interface UniBleCharacteristic {
-  uuid: string
-  properties?: UniBleCharacteristicProperties
-}
-
-interface UniBluetoothDevice {
-  deviceId?: string
-  name?: string
-  localName?: string
-  RSSI?: number
-  rssi?: number
-}
-
-interface UniBluetoothDeviceFoundResult {
-  devices?: UniBluetoothDevice[]
-}
-
-interface UniCharacteristicValueChangeResult {
-  deviceId: string
-  serviceId: string
-  characteristicId: string
-  value: unknown
-}
-
-export interface UniAppBleApi {
-  openBluetoothAdapter(options: UniOpenBluetoothAdapterOptions): void
-  closeBluetoothAdapter?(options: UniCloseBluetoothAdapterOptions): void
-  startBluetoothDevicesDiscovery(options: UniStartBluetoothDevicesDiscoveryOptions): void
-  stopBluetoothDevicesDiscovery(options: UniStopBluetoothDevicesDiscoveryOptions): void
-  onBluetoothDeviceFound(listener: (res: UniBluetoothDeviceFoundResult) => void): void
-  offBluetoothDeviceFound?(listener?: (res: UniBluetoothDeviceFoundResult) => void): void
-  createBLEConnection(options: UniCreateBleConnectionOptions): void
-  closeBLEConnection(options: UniCloseBleConnectionOptions): void
-  getBLEDeviceServices(options: UniGetBleDeviceServicesOptions): void
-  getBLEDeviceCharacteristics(options: UniGetBleDeviceCharacteristicsOptions): void
-  writeBLECharacteristicValue(options: UniWriteBleCharacteristicValueOptions): void
-  readBLECharacteristicValue(options: UniReadBleCharacteristicValueOptions): void
-  notifyBLECharacteristicValueChange(options: UniNotifyBleCharacteristicValueChangeOptions): void
-  onBLECharacteristicValueChange(listener: (res: UniCharacteristicValueChangeResult) => void): void
-  offBLECharacteristicValueChange?(listener?: (res: UniCharacteristicValueChangeResult) => void): void
-}
-
 export interface UniAppBleAdapterOptions {
   readTimeoutMs?: number
 }
+
+type UniApiMethod<TKey extends keyof UniAppBleApi> = Extract<UniAppBleApi[TKey], (...args: any[]) => any>
 
 const DEFAULT_READ_TIMEOUT_MS = 3000
 
@@ -162,7 +70,7 @@ export class UniAppBleAdapter extends BaseAdapter {
   private readonly discoveredDeviceIds = new Set<string>()
   private readonly notifyCallbacks = new Map<string, Set<(data: ArrayBuffer) => void>>()
 
-  constructor(options: UniAppBleAdapterOptions = {}, uniApi?: UniAppBleApi) {
+  constructor(uniApi: UniAppBleApi, options: UniAppBleAdapterOptions = {}) {
     super()
     this.uni = this.resolveUniApi(uniApi)
     this.readTimeoutMs = options.readTimeoutMs ?? DEFAULT_READ_TIMEOUT_MS
@@ -173,7 +81,7 @@ export class UniAppBleAdapter extends BaseAdapter {
 
     const openBluetoothAdapter = this.requireMethod('openBluetoothAdapter')
     await this.request<Record<string, unknown>>(({ success, fail }) => {
-      openBluetoothAdapter.call(this.uni, { success, fail })
+      openBluetoothAdapter({ success, fail })
     }, {
       code: 'ERR_BLE_ADAPTER_INIT_FAILED',
       operation: 'openBluetoothAdapter failed',
@@ -194,13 +102,13 @@ export class UniAppBleAdapter extends BaseAdapter {
 
     if (!this.isScanListenerAttached) {
       const onBluetoothDeviceFound = this.requireMethod('onBluetoothDeviceFound')
-      onBluetoothDeviceFound.call(this.uni, this.handleScanResult)
+      onBluetoothDeviceFound(this.handleScanResult)
       this.isScanListenerAttached = true
     }
 
     const startBluetoothDevicesDiscovery = this.requireMethod('startBluetoothDevicesDiscovery')
     await this.request<Record<string, unknown>>(({ success, fail }) => {
-      startBluetoothDevicesDiscovery.call(this.uni, {
+      startBluetoothDevicesDiscovery({
         allowDuplicatesKey: false,
         success,
         fail,
@@ -218,8 +126,8 @@ export class UniAppBleAdapter extends BaseAdapter {
 
     if (this.scanning) {
       const stopBluetoothDevicesDiscovery = this.requireMethod('stopBluetoothDevicesDiscovery')
-      await this.request<Record<string, unknown>>(({ success, fail }) => {
-        stopBluetoothDevicesDiscovery.call(this.uni, { success, fail })
+      await this.request<UniNamespace.StopBluetoothDevicesDiscoverySuccess>(({ success, fail }) => {
+        stopBluetoothDevicesDiscovery({ success, fail })
       }, {
         code: 'ERR_BLE_SCAN_FAILED',
         operation: 'stopBluetoothDevicesDiscovery failed',
@@ -228,7 +136,7 @@ export class UniAppBleAdapter extends BaseAdapter {
     }
 
     if (this.isScanListenerAttached && this.uni.offBluetoothDeviceFound) {
-      this.uni.offBluetoothDeviceFound(this.handleScanResult)
+      this.uni.offBluetoothDeviceFound()
       this.isScanListenerAttached = false
     }
 
@@ -241,7 +149,7 @@ export class UniAppBleAdapter extends BaseAdapter {
 
     const createBleConnection = this.requireMethod('createBLEConnection')
     await this.request<Record<string, unknown>>(({ success, fail }) => {
-      createBleConnection.call(this.uni, {
+      createBleConnection({
         deviceId,
         success,
         fail,
@@ -257,7 +165,7 @@ export class UniAppBleAdapter extends BaseAdapter {
 
     const closeBleConnection = this.requireMethod('closeBLEConnection')
     await this.request<Record<string, unknown>>(({ success, fail }) => {
-      closeBleConnection.call(this.uni, {
+      closeBleConnection({
         deviceId,
         success,
         fail,
@@ -274,8 +182,8 @@ export class UniAppBleAdapter extends BaseAdapter {
     await this.ensureInitialized()
 
     const getBleDeviceServices = this.requireMethod('getBLEDeviceServices')
-    const response = await this.request<{ services?: UniBleService[] }>(({ success, fail }) => {
-      getBleDeviceServices.call(this.uni, {
+    const response = await this.request<UniNamespace.GetBLEDeviceServicesSuccess>(({ success, fail }) => {
+      getBleDeviceServices({
         deviceId,
         success,
         fail,
@@ -293,8 +201,8 @@ export class UniAppBleAdapter extends BaseAdapter {
     await this.ensureInitialized()
 
     const getBleDeviceCharacteristics = this.requireMethod('getBLEDeviceCharacteristics')
-    const response = await this.request<{ characteristics?: UniBleCharacteristic[] }>(({ success, fail }) => {
-      getBleDeviceCharacteristics.call(this.uni, {
+    const response = await this.request<UniNamespace.GetBLEDeviceCharacteristicsSuccess>(({ success, fail }) => {
+      getBleDeviceCharacteristics({
         deviceId,
         serviceId,
         success,
@@ -307,12 +215,13 @@ export class UniAppBleAdapter extends BaseAdapter {
 
     const characteristics = response.characteristics ?? []
     return characteristics.map((characteristic) => {
-      const properties = characteristic.properties ?? {}
+      const properties: UniNamespace.CharacteristicProperties = characteristic.properties ?? {}
       return {
         uuid: characteristic.uuid,
         properties: {
           read: Boolean(properties.read),
-          write: Boolean(properties.write || properties.writeNoResponse),
+          write: Boolean(properties.write),
+          writeNoResponse: Boolean(properties.writeNoResponse),
           notify: Boolean(properties.notify),
           indicate: Boolean(properties.indicate),
         },
@@ -324,12 +233,12 @@ export class UniAppBleAdapter extends BaseAdapter {
     await this.ensureInitialized()
 
     const writeBleCharacteristicValue = this.requireMethod('writeBLECharacteristicValue')
-    await this.request<Record<string, unknown>>(({ success, fail }) => {
-      writeBleCharacteristicValue.call(this.uni, {
+    await this.request<UniNamespace.StopBluetoothDevicesDiscoverySuccess>(({ success, fail }) => {
+      writeBleCharacteristicValue({
         deviceId,
         serviceId,
         characteristicId,
-        value: data,
+        value: this.toUniWriteValue(data),
         success,
         fail,
       })
@@ -388,8 +297,8 @@ export class UniAppBleAdapter extends BaseAdapter {
     const readBleCharacteristicValue = this.requireMethod('readBLECharacteristicValue')
 
     try {
-      const response = await this.request<{ value?: unknown }>(({ success, fail }) => {
-        readBleCharacteristicValue.call(this.uni, {
+      const response = await this.request<UniNamespace.ReadBLECharacteristicValueSuccess>(({ success, fail }) => {
+        readBleCharacteristicValue({
           deviceId,
           serviceId,
           characteristicId,
@@ -401,10 +310,11 @@ export class UniAppBleAdapter extends BaseAdapter {
         operation: 'readBLECharacteristicValue failed',
       })
 
-      if (this.isArrayBuffer(response.value)) {
+      const immediateValue = this.getReadResultValue(response)
+      if (immediateValue) {
         settled = true
         cleanup()
-        return response.value
+        return immediateValue
       }
 
       return await readResult
@@ -428,8 +338,8 @@ export class UniAppBleAdapter extends BaseAdapter {
     this.addNotifyCallback(key, callback)
 
     const notifyBleCharacteristicValueChange = this.requireMethod('notifyBLECharacteristicValueChange')
-    await this.request<Record<string, unknown>>(({ success, fail }) => {
-      notifyBleCharacteristicValueChange.call(this.uni, {
+    await this.request<UniNamespace.StopBluetoothDevicesDiscoverySuccess>(({ success, fail }) => {
+      notifyBleCharacteristicValueChange({
         deviceId,
         serviceId,
         characteristicId,
@@ -447,12 +357,12 @@ export class UniAppBleAdapter extends BaseAdapter {
     this.notifyCallbacks.clear()
 
     if (this.isValueListenerAttached && this.uni.offBLECharacteristicValueChange) {
-      this.uni.offBLECharacteristicValueChange(this.handleCharacteristicValueChange)
+      this.uni.offBLECharacteristicValueChange()
       this.isValueListenerAttached = false
     }
 
     if (this.isScanListenerAttached && this.uni.offBluetoothDeviceFound) {
-      this.uni.offBluetoothDeviceFound(this.handleScanResult)
+      this.uni.offBluetoothDeviceFound()
       this.isScanListenerAttached = false
     }
 
@@ -474,11 +384,11 @@ export class UniAppBleAdapter extends BaseAdapter {
     if (this.isValueListenerAttached) return
 
     const onBleCharacteristicValueChange = this.requireMethod('onBLECharacteristicValueChange')
-    onBleCharacteristicValueChange.call(this.uni, this.handleCharacteristicValueChange)
+    onBleCharacteristicValueChange(this.handleCharacteristicValueChange)
     this.isValueListenerAttached = true
   }
 
-  private readonly handleScanResult = (result: UniBluetoothDeviceFoundResult): void => {
+  private readonly handleScanResult = (result: UniNamespace.OnBluetoothDeviceFoundResult): void => {
     if (!this.onDeviceFound) return
 
     const devices = Array.isArray(result.devices) ? result.devices : []
@@ -492,7 +402,7 @@ export class UniAppBleAdapter extends BaseAdapter {
     }
   }
 
-  private readonly handleCharacteristicValueChange = (result: UniCharacteristicValueChangeResult): void => {
+  private readonly handleCharacteristicValueChange = (result: UniNamespace.OnBLECharacteristicValueChangeSuccess): void => {
     const value = this.toArrayBuffer(result.value)
     if (!value) return
 
@@ -505,7 +415,7 @@ export class UniAppBleAdapter extends BaseAdapter {
     }
   }
 
-  private toBleDevice(raw: UniBluetoothDevice): BleDevice | null {
+  private toBleDevice(raw: UniNamespace.BluetoothDeviceInfo): BleDevice | null {
     const id = raw.deviceId?.trim()
     if (!id) return null
 
@@ -513,7 +423,7 @@ export class UniAppBleAdapter extends BaseAdapter {
       id,
       name: raw.name || raw.localName || id,
     }
-    const rssi = typeof raw.RSSI === 'number' ? raw.RSSI : raw.rssi
+    const rssi = raw.RSSI
     if (typeof rssi === 'number') device.rssi = rssi
 
     return device
@@ -603,6 +513,16 @@ export class UniAppBleAdapter extends BaseAdapter {
     })
   }
 
+  private toUniWriteValue(data: ArrayBuffer): UniNamespace.WriteBLECharacteristicValueOptions['value'] {
+    // We keep ArrayBuffer at runtime and cast for compatibility with current @dcloudio/types declarations.
+    return data as unknown as UniNamespace.WriteBLECharacteristicValueOptions['value']
+  }
+
+  private getReadResultValue(result: UniNamespace.ReadBLECharacteristicValueSuccess): ArrayBuffer | null {
+    const value = (result as { value?: unknown }).value
+    return this.toArrayBuffer(value)
+  }
+
   private toArrayBuffer(value: unknown): ArrayBuffer | null {
     if (this.isArrayBuffer(value)) return value
     if (!ArrayBuffer.isView(value)) return null
@@ -616,18 +536,29 @@ export class UniAppBleAdapter extends BaseAdapter {
     return value instanceof ArrayBuffer
   }
 
-  private resolveUniApi(uniApi?: UniAppBleApi): UniAppBleApi {
-    if (uniApi) return uniApi
-
-    const candidate = (globalThis as { uni?: unknown }).uni
-    if (!candidate || typeof candidate !== 'object') {
-      throw new OmniIoError('ERR_RUNTIME_UNAVAILABLE', 'uni-app runtime not found: globalThis.uni is unavailable')
+  private resolveUniApi(uniApi: UniAppBleApi): UniAppBleApi {
+    if (!uniApi || typeof uniApi !== 'object') {
+      throw new OmniIoError(
+        'ERR_RUNTIME_UNAVAILABLE',
+        'uni-app runtime not found: uniApi is required and must be passed explicitly to UniAppBleAdapter',
+      )
     }
 
-    return candidate as UniAppBleApi
+    const value = uniApi as unknown as Record<string, unknown>
+    for (const key of REQUIRED_RUNTIME_METHODS) {
+      if (typeof value[key] !== 'function') {
+        throw new OmniIoError('ERR_RUNTIME_UNAVAILABLE', `uniApi.${key} is not available in the current runtime`, {
+          details: {
+            method: key,
+          },
+        })
+      }
+    }
+
+    return uniApi
   }
 
-  private requireMethod<TKey extends keyof UniAppBleApi>(key: TKey): NonNullable<UniAppBleApi[TKey]> {
+  private requireMethod<TKey extends keyof UniAppBleApi>(key: TKey): UniApiMethod<TKey> {
     const method = this.uni[key]
     if (typeof method !== 'function') {
       throw new OmniIoError('ERR_RUNTIME_UNAVAILABLE', `uni.${String(key)} is not available in the current runtime`, {
@@ -637,7 +568,8 @@ export class UniAppBleAdapter extends BaseAdapter {
       })
     }
 
-    return method as NonNullable<UniAppBleApi[TKey]>
+    const bound = (method as (...args: any[]) => any).bind(this.uni)
+    return bound as UniApiMethod<TKey>
   }
 }
 

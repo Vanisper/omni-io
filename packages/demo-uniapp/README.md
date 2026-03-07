@@ -13,7 +13,7 @@
 import { UniAppBleAdapter } from '@omni-io/adapter-uniapp'
 import { UniappPrinterDemoFlow } from '@omni-io/demo-uniapp'
 
-const adapter = new UniAppBleAdapter()
+const adapter = new UniAppBleAdapter(uni)
 const demo = new UniappPrinterDemoFlow(adapter, {
   serviceId: '0000FF00-0000-1000-8000-00805F9B34FB',
   characteristicId: '0000FF01-0000-1000-8000-00805F9B34FB',
@@ -39,4 +39,3 @@ const report = await runPrintStabilityRegression(demo, {
 
 console.log(report)
 ```
-

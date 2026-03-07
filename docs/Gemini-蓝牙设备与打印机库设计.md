@@ -138,7 +138,7 @@ export class BleManager {
 }
 ```
 
-_用户使用方式：`const bleManager = new BleManager(new UniAppBleAdapter())`_
+_用户使用方式：`const bleManager = new BleManager(new UniAppBleAdapter(uni))`_
 
 * * *
 
@@ -670,7 +670,7 @@ import { BleTransport } from "@unilink/transport-ble";
 import { EscPosPrinter } from "@unilink/printer-escpos";
 
 // 1. 初始化环境适配器
-const adapter = new UniAppBleAdapter();
+const adapter = new UniAppBleAdapter(uni);
 
 // 2. 创建蓝牙传输通道（传入设备ID和服务UUID）
 const transport = new BleTransport(adapter, "DEVICE_123", "SERVICE_UUID", "WRITE_UUID");
@@ -935,7 +935,7 @@ export class PrintJob {
 // 业务逻辑层
 async function handlePrintReceipt(deviceId: string) {
   // 1. 创建适配器与传输通道
-  const adapter = new UniAppBleAdapter();
+  const adapter = new UniAppBleAdapter(uni);
   const transport = new BleTransport(adapter, deviceId, {
     serviceId: '0000FF00-...',
     charId: '0000FF01-...'

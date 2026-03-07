@@ -25,7 +25,7 @@ import { UniAppBleAdapter } from '@omni-io/adapter-uniapp'
 import { BleTransport } from '@omni-io/transport-ble'
 import { EscPosPrinter, PrintJob } from '@omni-io/printer-escpos'
 
-const adapter = new UniAppBleAdapter()
+const adapter = new UniAppBleAdapter(uni)
 const transport = new BleTransport(adapter, {
   deviceId: 'DEVICE_ID',
   serviceId: 'SERVICE_UUID',
@@ -47,7 +47,7 @@ await transport.disconnect()
 
 ## 常见故障排查
 
-- 提示“运行环境不可用”：确认运行在 UniApp 目标端并且 `globalThis.uni` 可访问。
+- 提示“运行环境不可用”：确认运行在 UniApp 目标端，并将当前运行时 `uni` 显式传给 `new UniAppBleAdapter(uni)`。
 - 扫描不到设备：检查蓝牙开关、定位权限、设备广播状态，必要时重启蓝牙。
 - 提示“设备未连接”或“发送失败”：先重新连接，再降低 `mtu`、增大 `writeIntervalMs`。
 - 中文乱码：为 `PrintJob` 注入真实 GBK 编码器，或切换打印机编码页与代码侧配置一致。
