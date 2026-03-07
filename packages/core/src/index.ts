@@ -1,4 +1,5 @@
 export * from './adapter'
+export * from './errors'
 export * from './transport'
 export * from './types'
 export * from './utils/EventEmitter'

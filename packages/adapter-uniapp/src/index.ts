@@ -1,4 +1,4 @@
-import { BaseAdapter, type BleCharacteristic, type BleDevice } from '@omni-io/core'
+import { BaseAdapter, OmniIoError, type BleCharacteristic, type BleDevice, type OmniIoErrorCode } from '@omni-io/core'
 
 interface UniBleError {
   errCode?: number
@@ -8,6 +8,11 @@ interface UniBleError {
 interface UniRequestHandlers<TResult> {
   success: (res: TResult) => void
   fail: (error: UniBleError) => void
+}
+
+interface UniRequestErrorConfig {
+  code: OmniIoErrorCode
+  operation: string
 }
 
 interface UniOpenBluetoothAdapterOptions {
@@ -169,6 +174,9 @@ export class UniAppBleAdapter extends BaseAdapter {
     const openBluetoothAdapter = this.requireMethod('openBluetoothAdapter')
     await this.request<Record<string, unknown>>(({ success, fail }) => {
       openBluetoothAdapter.call(this.uni, { success, fail })
+    }, {
+      code: 'ERR_BLE_ADAPTER_INIT_FAILED',
+      operation: 'openBluetoothAdapter failed',
     })
 
     this.initialized = true
@@ -197,6 +205,9 @@ export class UniAppBleAdapter extends BaseAdapter {
         success,
         fail,
       })
+    }, {
+      code: 'ERR_BLE_SCAN_FAILED',
+      operation: 'startBluetoothDevicesDiscovery failed',
     })
 
     this.scanning = true
@@ -209,6 +220,9 @@ export class UniAppBleAdapter extends BaseAdapter {
       const stopBluetoothDevicesDiscovery = this.requireMethod('stopBluetoothDevicesDiscovery')
       await this.request<Record<string, unknown>>(({ success, fail }) => {
         stopBluetoothDevicesDiscovery.call(this.uni, { success, fail })
+      }, {
+        code: 'ERR_BLE_SCAN_FAILED',
+        operation: 'stopBluetoothDevicesDiscovery failed',
       })
       this.scanning = false
     }
@@ -232,6 +246,9 @@ export class UniAppBleAdapter extends BaseAdapter {
         success,
         fail,
       })
+    }, {
+      code: 'ERR_BLE_CONNECT_FAILED',
+      operation: 'createBLEConnection failed',
     })
   }
 
@@ -245,6 +262,9 @@ export class UniAppBleAdapter extends BaseAdapter {
         success,
         fail,
       })
+    }, {
+      code: 'ERR_BLE_DISCONNECT_FAILED',
+      operation: 'closeBLEConnection failed',
     })
 
     this.removeNotifyCallbacksForDevice(deviceId)
@@ -260,6 +280,9 @@ export class UniAppBleAdapter extends BaseAdapter {
         success,
         fail,
       })
+    }, {
+      code: 'ERR_BLE_DISCOVER_SERVICES_FAILED',
+      operation: 'getBLEDeviceServices failed',
     })
 
     const services = response.services ?? []
@@ -277,6 +300,9 @@ export class UniAppBleAdapter extends BaseAdapter {
         success,
         fail,
       })
+    }, {
+      code: 'ERR_BLE_DISCOVER_CHARACTERISTICS_FAILED',
+      operation: 'getBLEDeviceCharacteristics failed',
     })
 
     const characteristics = response.characteristics ?? []
@@ -307,6 +333,9 @@ export class UniAppBleAdapter extends BaseAdapter {
         success,
         fail,
       })
+    }, {
+      code: 'ERR_BLE_WRITE_FAILED',
+      operation: 'writeBLECharacteristicValue failed',
     })
   }
 
@@ -343,7 +372,16 @@ export class UniAppBleAdapter extends BaseAdapter {
         if (settled) return
         settled = true
         cleanup()
-        reject(new Error(`Read characteristic timeout after ${this.readTimeoutMs}ms`))
+        reject(
+          new OmniIoError('ERR_BLE_READ_FAILED', `Read characteristic timeout after ${this.readTimeoutMs}ms`, {
+            details: {
+              characteristicId,
+              deviceId,
+              readTimeoutMs: this.readTimeoutMs,
+              serviceId,
+            },
+          }),
+        )
       }, this.readTimeoutMs)
     })
 
@@ -358,6 +396,9 @@ export class UniAppBleAdapter extends BaseAdapter {
           success,
           fail,
         })
+      }, {
+        code: 'ERR_BLE_READ_FAILED',
+        operation: 'readBLECharacteristicValue failed',
       })
 
       if (this.isArrayBuffer(response.value)) {
@@ -396,6 +437,9 @@ export class UniAppBleAdapter extends BaseAdapter {
         success,
         fail,
       })
+    }, {
+      code: 'ERR_BLE_NOTIFY_FAILED',
+      operation: 'notifyBLECharacteristicValueChange failed',
     })
   }
 
@@ -415,6 +459,9 @@ export class UniAppBleAdapter extends BaseAdapter {
     if (this.initialized && this.uni.closeBluetoothAdapter) {
       await this.request<Record<string, unknown>>(({ success, fail }) => {
         this.uni.closeBluetoothAdapter?.({ success, fail })
+      }, {
+        code: 'ERR_BLE_DISCONNECT_FAILED',
+        operation: 'closeBluetoothAdapter failed',
       })
       this.initialized = false
       this.scanning = false
@@ -507,26 +554,53 @@ export class UniAppBleAdapter extends BaseAdapter {
     }
   }
 
-  private request<TResult>(invoke: (handlers: UniRequestHandlers<TResult>) => void): Promise<TResult> {
+  private request<TResult>(
+    invoke: (handlers: UniRequestHandlers<TResult>) => void,
+    errorConfig?: UniRequestErrorConfig,
+  ): Promise<TResult> {
     return new Promise<TResult>((resolve, reject) => {
       try {
         invoke({
           success: resolve,
-          fail: (error) => reject(this.toError(error)),
+          fail: (error) => reject(this.toError(error, errorConfig)),
         })
       } catch (error) {
-        reject(error)
+        if (error instanceof OmniIoError) {
+          reject(error)
+          return
+        }
+
+        const options: {
+          details?: Record<string, unknown>
+          originalError: unknown
+        } = {
+          originalError: error,
+        }
+
+        if (errorConfig) {
+          options.details = { operation: errorConfig.operation }
+        }
+
+        reject(
+          new OmniIoError(
+            errorConfig?.code ?? 'ERR_UNKNOWN',
+            error instanceof Error ? error.message : errorConfig?.operation ?? 'BLE request failed',
+            options,
+          ),
+        )
       }
     })
   }
 
-  private toError(error: UniBleError): Error {
-    const message = error.errMsg || 'Unknown uni-app BLE error'
-    const normalized = new Error(message)
-    if (typeof error.errCode === 'number') {
-      ;(normalized as Error & { code?: number }).code = error.errCode
-    }
-    return normalized
+  private toError(error: UniBleError, errorConfig?: UniRequestErrorConfig): OmniIoError {
+    const message = error.errMsg || errorConfig?.operation || 'Unknown uni-app BLE error'
+    return new OmniIoError(errorConfig?.code ?? 'ERR_UNKNOWN', message, {
+      details: {
+        operation: errorConfig?.operation,
+        uniErrCode: error.errCode,
+      },
+      originalError: error,
+    })
   }
 
   private toArrayBuffer(value: unknown): ArrayBuffer | null {
@@ -547,7 +621,7 @@ export class UniAppBleAdapter extends BaseAdapter {
 
     const candidate = (globalThis as { uni?: unknown }).uni
     if (!candidate || typeof candidate !== 'object') {
-      throw new Error('uni-app runtime not found: globalThis.uni is unavailable')
+      throw new OmniIoError('ERR_RUNTIME_UNAVAILABLE', 'uni-app runtime not found: globalThis.uni is unavailable')
     }
 
     return candidate as UniAppBleApi
@@ -556,7 +630,11 @@ export class UniAppBleAdapter extends BaseAdapter {
   private requireMethod<TKey extends keyof UniAppBleApi>(key: TKey): NonNullable<UniAppBleApi[TKey]> {
     const method = this.uni[key]
     if (typeof method !== 'function') {
-      throw new Error(`uni.${String(key)} is not available in the current runtime`)
+      throw new OmniIoError('ERR_RUNTIME_UNAVAILABLE', `uni.${String(key)} is not available in the current runtime`, {
+        details: {
+          method: String(key),
+        },
+      })
     }
 
     return method as NonNullable<UniAppBleApi[TKey]>

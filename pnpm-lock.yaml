@@ -21,6 +21,18 @@ importers:
         specifier: latest
         version: 4.0.18
 
+  apps/demo-uniapp:
+    dependencies:
+      '@omni-io/core':
+        specifier: workspace:*
+        version: link:../../packages/core
+      '@omni-io/printer-escpos':
+        specifier: workspace:*
+        version: link:../../packages/printer-escpos
+      '@omni-io/transport-ble':
+        specifier: workspace:*
+        version: link:../../packages/transport-ble
+
   packages/adapter-uniapp:
     dependencies:
       '@omni-io/core':

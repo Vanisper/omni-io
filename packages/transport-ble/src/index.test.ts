@@ -70,7 +70,9 @@ describe('BleTransport', () => {
       writeIntervalMs: 0,
     })
 
-    await expect(transport.send(Uint8Array.from([1, 2, 3]))).rejects.toThrow('not connected')
+    await expect(transport.send(Uint8Array.from([1, 2, 3]))).rejects.toMatchObject({
+      code: 'ERR_BLE_TRANSPORT_NOT_CONNECTED',
+    })
   })
 
   it('splits payload by mtu and preserves bytes for offset views', async () => {
@@ -137,7 +139,9 @@ describe('BleTransport', () => {
 
     await transport.connect()
 
-    await expect(transport.send(Uint8Array.from([9, 9]))).rejects.toThrow('write-fail-1')
+    await expect(transport.send(Uint8Array.from([9, 9]))).rejects.toMatchObject({
+      code: 'ERR_BLE_WRITE_FAILED',
+    })
     await expect(transport.send(Uint8Array.from([7, 7]))).resolves.toBeUndefined()
 
     expect(adapter.writeCalls).toBe(2)

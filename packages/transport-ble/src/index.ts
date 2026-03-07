@@ -1,4 +1,4 @@
-import { type BaseAdapter, type ITransport, TaskQueue } from '@omni-io/core'
+import { type BaseAdapter, type ITransport, OmniIoError, TaskQueue } from '@omni-io/core'
 
 export interface BleChunkLog {
   attempt: number
@@ -62,7 +62,7 @@ export class BleTransport implements ITransport {
 
   async send(data: Uint8Array): Promise<void> {
     if (!this.connected) {
-      throw new Error('BLE transport is not connected')
+      throw new OmniIoError('ERR_BLE_TRANSPORT_NOT_CONNECTED', 'BLE transport is not connected')
     }
 
     if (data.length === 0) return
@@ -131,7 +131,11 @@ export class BleTransport implements ITransport {
         })
 
         if (!hasNextAttempt) {
-          throw error
+          throw new BleTransportWriteError('BLE chunk write failed after retries', error, {
+            attempt,
+            chunkIndex,
+            totalChunks,
+          })
         }
 
         if (this.retryDelayMs > 0) {
@@ -158,12 +162,22 @@ export class BleTransport implements ITransport {
   }
 }
 
-export class BleTransportWriteError extends Error {
+export interface BleTransportWriteErrorDetails extends Record<string, unknown> {
+  attempt: number
+  chunkIndex: number
+  totalChunks: number
+}
+
+export class BleTransportWriteError extends OmniIoError {
   constructor(
     message: string,
-    public readonly cause: unknown,
+    cause: unknown,
+    details: BleTransportWriteErrorDetails,
   ) {
-    super(message)
+    super('ERR_BLE_WRITE_FAILED', message, {
+      details,
+      originalError: cause,
+    })
     this.name = 'BleTransportWriteError'
   }
 }
