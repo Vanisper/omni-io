@@ -2,7 +2,7 @@
 import { onUnload } from '@dcloudio/uni-app'
 import { UniAppBleAdapter } from '@omni-io/adapter-uniapp'
 import { UniappPrinterDemoFlow } from '@omni-io/demo-uniapp'
-import { computed, ref } from 'vue'
+import { computed, nextTick, ref } from 'vue'
 
 definePage({
   style: {
@@ -25,6 +25,10 @@ interface DemoRasterImageData {
 // Optional: leave empty to auto-discover writable endpoint.
 const SERVICE_UUID = ''
 const CHARACTERISTIC_UUID = ''
+const UPLOAD_CANVAS_ID = 'upload-image-canvas'
+const PRINT_IMAGE_MAX_WIDTH = 384
+const PRINT_IMAGE_MAX_HEIGHT = 1024
+const PRINT_IMAGE_MAX_PIXELS = 384 * 1024
 
 const status = ref('idle')
 const scanning = ref(false)
@@ -34,6 +38,8 @@ const connected = ref(false)
 const devices = ref<DeviceItem[]>([])
 const selectedDeviceId = ref('')
 const logs = ref<string[]>([])
+const uploadCanvasWidth = ref(1)
+const uploadCanvasHeight = ref(1)
 
 const adapter = new UniAppBleAdapter(uni)
 const flow = new UniappPrinterDemoFlow(adapter, {
@@ -184,6 +190,48 @@ async function printImageSample(): Promise<void> {
   }
 }
 
+async function printCustomImage(): Promise<void> {
+  if (!connected.value)
+    return
+
+  printing.value = true
+  status.value = 'printing'
+  pushLog('choose image for printing...')
+
+  try {
+    const imagePath = await chooseSingleImage()
+    const imageInfo = await getImageInfo(imagePath)
+    const targetSize = resolvePrintImageSize(imageInfo.width, imageInfo.height)
+    pushLog(`image selected: ${imageInfo.width}x${imageInfo.height} -> ${targetSize.width}x${targetSize.height}`)
+
+    const rasterImage = await rasterizeImage(imagePath, targetSize.width, targetSize.height)
+    await flow.printTestPage({
+      businessName: 'Omni-IO Upload Demo',
+      encoding: 'gb18030',
+      image: rasterImage,
+      imageMaxWidth: PRINT_IMAGE_MAX_WIDTH,
+      orderId: `UPL-${Date.now()}`,
+      useDithering: true,
+    })
+
+    status.value = 'print-success'
+    pushLog('print uploaded image success')
+    uni.showToast({ icon: 'success', title: '上传图片打印成功' })
+  }
+  catch (error) {
+    if (isUserCancelError(error)) {
+      status.value = 'idle'
+      pushLog('image selection canceled')
+      return
+    }
+
+    status.value = 'print-failed'
+  }
+  finally {
+    printing.value = false
+  }
+}
+
 async function disconnectDevice(): Promise<void> {
   if (!connected.value)
     return
@@ -242,6 +290,97 @@ function createImageSample(width = 192, height = 96): DemoRasterImageData {
   return { data, height, width }
 }
 
+function chooseSingleImage(): Promise<string> {
+  return new Promise<string>((resolve, reject) => {
+    uni.chooseImage({
+      count: 1,
+      sizeType: ['compressed'],
+      sourceType: ['album', 'camera'],
+      success: (res) => {
+        const filePath = res.tempFilePaths?.[0]
+        if (!filePath) {
+          reject(new Error('No image selected'))
+          return
+        }
+        resolve(filePath)
+      },
+      fail: reject,
+    })
+  })
+}
+
+function getImageInfo(src: string): Promise<{ height: number, width: number }> {
+  return new Promise((resolve, reject) => {
+    uni.getImageInfo({
+      src,
+      success: res => resolve({ height: res.height, width: res.width }),
+      fail: reject,
+    })
+  })
+}
+
+function resolvePrintImageSize(sourceWidth: number, sourceHeight: number): { height: number, width: number } {
+  if (!Number.isFinite(sourceWidth) || !Number.isFinite(sourceHeight) || sourceWidth <= 0 || sourceHeight <= 0) {
+    return { height: 96, width: 192 }
+  }
+
+  const widthRatio = Math.min(1, PRINT_IMAGE_MAX_WIDTH / sourceWidth)
+  const heightRatio = Math.min(1, PRINT_IMAGE_MAX_HEIGHT / sourceHeight)
+  let ratio = Math.min(widthRatio, heightRatio)
+  if (ratio <= 0 || !Number.isFinite(ratio))
+    ratio = 1
+
+  let width = Math.max(1, Math.floor(sourceWidth * ratio))
+  let height = Math.max(1, Math.floor(sourceHeight * ratio))
+
+  const pixels = width * height
+  if (pixels > PRINT_IMAGE_MAX_PIXELS) {
+    const pixelRatio = Math.sqrt(PRINT_IMAGE_MAX_PIXELS / pixels)
+    width = Math.max(1, Math.floor(width * pixelRatio))
+    height = Math.max(1, Math.floor(height * pixelRatio))
+  }
+
+  return { height, width }
+}
+
+async function rasterizeImage(src: string, width: number, height: number): Promise<DemoRasterImageData> {
+  uploadCanvasWidth.value = width
+  uploadCanvasHeight.value = height
+  await nextTick()
+
+  return await new Promise<DemoRasterImageData>((resolve, reject) => {
+    const canvasContext = uni.createCanvasContext(UPLOAD_CANVAS_ID)
+    canvasContext.setFillStyle('#ffffff')
+    canvasContext.fillRect(0, 0, width, height)
+    canvasContext.drawImage(src, 0, 0, width, height)
+    canvasContext.draw(false, () => {
+      uni.canvasGetImageData({
+        canvasId: UPLOAD_CANVAS_ID,
+        x: 0,
+        y: 0,
+        width,
+        height,
+        success: (res) => {
+          resolve({
+            data: new Uint8ClampedArray(res.data),
+            height,
+            width,
+          })
+        },
+        fail: reject,
+      })
+    })
+  })
+}
+
+function isUserCancelError(error: unknown): boolean {
+  const message = error instanceof Error
+    ? error.message
+    : String(error)
+
+  return /cancel/i.test(message)
+}
+
 onUnload(() => {
   if (!connected.value)
     return
@@ -256,7 +395,7 @@ onUnload(() => {
         Omni BLE Printer Demo
       </view>
       <view class="hint">
-        默认自动发现可写特征；如需固定通道，可在页面顶部填写 UUID 常量。
+        默认自动发现可写特征；如需固定通道，可在页面顶部填写 UUID 常量。上传图片会自动缩放到打印可控尺寸。
       </view>
 
       <button :disabled="scanning" @click="scanDevices">
@@ -292,6 +431,9 @@ onUnload(() => {
       <button :disabled="!connected || printing" @click="printImageSample">
         {{ printing ? '打印中...' : '打印图片示例' }}
       </button>
+      <button :disabled="!connected || printing" @click="printCustomImage">
+        {{ printing ? '打印中...' : '上传并打印图片' }}
+      </button>
       <button :disabled="!connected" @click="disconnectDevice">
         断开连接
       </button>
@@ -314,6 +456,11 @@ onUnload(() => {
         </view>
       </scroll-view>
     </view>
+    <canvas
+      canvas-id="upload-image-canvas"
+      class="hidden-canvas"
+      :style="{ width: `${uploadCanvasWidth}px`, height: `${uploadCanvasHeight}px` }"
+    />
   </view>
 </template>
 
@@ -387,5 +534,13 @@ onUnload(() => {
   font-size: 22rpx;
   color: #334155;
   border-bottom: 1rpx dashed #e2e8f0;
+}
+
+.hidden-canvas {
+  position: fixed;
+  top: -10000px;
+  left: -10000px;
+  opacity: 0;
+  pointer-events: none;
 }
 </style>
