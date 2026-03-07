@@ -8,7 +8,7 @@ import {
   toUserFacingError,
   type UserFacingError,
 } from '@omni-io/core'
-import { EscPosPrinter, PrintJob, type RasterImageData } from '@omni-io/printer-escpos'
+import { EscPosPrinter, PrintJob, type PrintEncoding, type RasterImageData } from '@omni-io/printer-escpos'
 import { BleTransport, type BleChunkLog, type BleTransportOptions } from '@omni-io/transport-ble'
 
 export interface DemoBleConfig {
@@ -26,6 +26,13 @@ export interface DemoScanOptions {
 
 export interface DemoPrintOptions {
   businessName?: string
+  /**
+   * Text encoding for receipt content.
+   *
+   * - Default: "gbk"
+   * - Optional: "gb18030" for broader character coverage on compatible printers
+   */
+  encoding?: PrintEncoding
   image?: RasterImageData
   imageMaxWidth?: number
   orderId?: string
@@ -187,10 +194,11 @@ export class UniappPrinterDemoFlow {
   private createTestPageJob(options: DemoPrintOptions): PrintJob {
     const now = new Date()
     const businessName = options.businessName ?? 'Omni-IO Demo Store'
+    const encoding = options.encoding ?? 'gbk'
     const orderId = options.orderId ?? buildOrderId(now)
     const timeText = formatDateTime(now)
 
-    const job = new PrintJob()
+    const job = new PrintJob({ encoding })
       .init()
       .setAlign('center')
       .setSize(2, 2)
@@ -202,9 +210,9 @@ export class UniappPrinterDemoFlow {
       .text(`Order: ${orderId}\n`)
       .text(`Time: ${timeText}\n`)
       .text('------------------------------\n')
-      .text('Latte x1              ¥24.00\n')
-      .text('Brownie x1            ¥18.00\n')
-      .text('Total                 ¥42.00\n')
+      .text('Latte x1              ￥24.00\n')
+      .text('Brownie x1            ￥18.00\n')
+      .text('Total                 ￥42.00\n')
 
     if (options.image) {
       job.feed(1)

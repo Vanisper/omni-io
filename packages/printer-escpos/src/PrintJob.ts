@@ -1,11 +1,15 @@
 import { createDitheredImage, createThresholdImage, encodeBitmapToGSv0 } from './image/bitmap'
 import type { ImagePrintOptions, RasterImageData } from './image/types'
+import iconv from 'iconv-lite'
 
-export type PrintEncoding = 'ascii' | 'gbk' | 'utf-8'
+export type PrintEncoding = 'ascii' | 'gb18030' | 'gbk' | 'utf-8'
 
 export interface PrintJobOptions {
   encodeText?: (content: string, encoding: PrintEncoding) => Uint8Array
   encoding?: PrintEncoding
+  /**
+   * 编码降级告警回调
+   */
   onEncodingFallback?: (from: PrintEncoding, to: 'byte-low') => void
 }
 
@@ -94,8 +98,11 @@ export class PrintJob {
       return ascii(content)
     }
 
-    // gbk 默认需要业务方注入真实编码器；未注入时降级为低位字节以保证可运行。
-    this.onEncodingFallback?.('gbk', 'byte-low')
+    const encoded = encodeByIconv(content, this.encoding)
+    if (encoded) return encoded
+
+    // 在极端运行时异常下兜底到低位字节，保证任务不中断。
+    this.onEncodingFallback?.(this.encoding, 'byte-low')
     return lowByte(content)
   }
 }
@@ -115,6 +122,15 @@ function ascii(content: string): Uint8Array {
     out[i] = code < 0x80 ? code : 0x3f
   }
   return out
+}
+
+function encodeByIconv(content: string, encoding: 'gb18030' | 'gbk'): Uint8Array | null {
+  try {
+    const encoded = iconv.encode(content, encoding)
+    return Uint8Array.from(encoded)
+  } catch {
+    return null
+  }
 }
 
 function lowByte(content: string): Uint8Array {

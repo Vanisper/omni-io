@@ -217,6 +217,9 @@ importers:
       '@omni-io/core':
         specifier: workspace:*
         version: link:../core
+      iconv-lite:
+        specifier: ^0.6.3
+        version: 0.6.3
 
   packages/transport-ble:
     dependencies:
@@ -4284,6 +4287,10 @@ packages:
 
   iconv-lite@0.5.2:
     resolution: {integrity: sha512-kERHXvpSaB4aU3eANwidg79K8FlrN77m8G9V+0vOR3HYaRifrlwMEpT7ZBJqLSEIHnEgJTHcWK82wwLwwKwtag==}
+    engines: {node: '>=0.10.0'}
+
+  iconv-lite@0.6.3:
+    resolution: {integrity: sha512-4fCk79wshMdzMp2rH06qWrJE4iolqLhCUH+OiuIgU++RB0+94NlDL81atO7GX55uUKueo0txHNtvEyI6D7WdMw==}
     engines: {node: '>=0.10.0'}
 
   icss-replace-symbols@1.1.0:
@@ -12144,6 +12151,10 @@ snapshots:
       safer-buffer: 2.1.2
 
   iconv-lite@0.5.2:
+    dependencies:
+      safer-buffer: 2.1.2
+
+  iconv-lite@0.6.3:
     dependencies:
       safer-buffer: 2.1.2
 

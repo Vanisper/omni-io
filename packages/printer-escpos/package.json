@@ -12,9 +12,12 @@
       "require": "./dist/index.cjs"
     }
   },
-  "files": ["dist"],
+  "files": [
+    "dist"
+  ],
   "dependencies": {
-    "@omni-io/core": "workspace:*"
+    "@omni-io/core": "workspace:*",
+    "iconv-lite": "^0.6.3"
   },
   "scripts": {
     "build": "tsdown",

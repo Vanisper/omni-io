@@ -34,13 +34,14 @@ describe('PrintJob', () => {
     ])
   })
 
-  it('uses fallback when gbk encoder is unavailable', () => {
-    const onFallback = vi.fn<(from: 'gbk' | 'utf-8' | 'ascii', to: 'byte-low') => void>()
-    const bytes = new PrintJob({ onEncodingFallback: onFallback }).text('中').toBytes()
+  it('encodes gbk text and keeps half-width yen substitution behavior', () => {
+    const bytes = new PrintJob().text('中¥24.00').toBytes()
+    expect(Array.from(bytes)).toEqual([0xd6, 0xd0, 0x3f, 0x32, 0x34, 0x2e, 0x30, 0x30])
+  })
 
-    expect(onFallback).toHaveBeenCalledTimes(1)
-    expect(onFallback).toHaveBeenCalledWith('gbk', 'byte-low')
-    expect(bytes.length).toBe(1)
+  it('encodes gb18030 text with half-width yen sign', () => {
+    const bytes = new PrintJob({ encoding: 'gb18030' }).text('中¥24.00').toBytes()
+    expect(Array.from(bytes)).toEqual([0xd6, 0xd0, 0x81, 0x30, 0x84, 0x36, 0x32, 0x34, 0x2e, 0x30, 0x30])
   })
 
   it('renders threshold image command', () => {

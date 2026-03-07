@@ -151,6 +151,42 @@ describe('UniappPrinterDemoFlow', () => {
     expect(adapter.writes.length).toBeGreaterThan(0)
   })
 
+  it('prints default amount lines with gbk yuan sign bytes', async () => {
+    const adapter = new FakeAdapter([{ id: 'device-1', name: 'Thermal Printer' }])
+    const flow = new UniappPrinterDemoFlow(adapter, {
+      characteristicId: 'char',
+      serviceId: 'service',
+      writeIntervalMs: 0,
+    })
+
+    await flow.connect('device-1')
+    await flow.printTestPage({ orderId: 'CURRENCY-1' })
+
+    const merged = concat(adapter.writes)
+    expect(containsSequence(merged, Uint8Array.from([0xa3, 0xa4, 0x32, 0x34, 0x2e, 0x30, 0x30]))).toBe(true)
+    expect(containsSequence(merged, Uint8Array.from([0xa3, 0xa4, 0x31, 0x38, 0x2e, 0x30, 0x30]))).toBe(true)
+    expect(containsSequence(merged, Uint8Array.from([0xa3, 0xa4, 0x34, 0x32, 0x2e, 0x30, 0x30]))).toBe(true)
+  })
+
+  it('supports gb18030 encoding option for half-width yen sign', async () => {
+    const adapter = new FakeAdapter([{ id: 'device-1', name: 'Thermal Printer' }])
+    const flow = new UniappPrinterDemoFlow(adapter, {
+      characteristicId: 'char',
+      serviceId: 'service',
+      writeIntervalMs: 0,
+    })
+
+    await flow.connect('device-1')
+    await flow.printTestPage({
+      businessName: 'A¥B',
+      encoding: 'gb18030',
+      orderId: 'GB18030-1',
+    })
+
+    const merged = concat(adapter.writes)
+    expect(containsSequence(merged, Uint8Array.from([0x41, 0x81, 0x30, 0x84, 0x36, 0x42]))).toBe(true)
+  })
+
   it('emits user-facing error when connect fails', async () => {
     const adapter = new FakeAdapter([])
     adapter.connectError = new Error('permission denied')

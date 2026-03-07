@@ -22,7 +22,11 @@ const demo = new UniappPrinterDemoFlow(adapter, {
 
 const devices = await demo.scan({ durationMs: 3000 })
 await demo.connect(devices[0].id)
-await demo.printTestPage()
+await demo.printTestPage({
+  // 默认 encoding: 'gbk'
+  // 可选 encoding: 'gb18030'（需目标打印机确认支持）
+  // encoding: 'gb18030',
+})
 await demo.disconnect()
 ```
 

@@ -3,4 +3,9 @@ packages:
   - apps/*
 
 onlyBuiltDependencies:
+  - '@uni-helper/unocss-preset-uni'
+  - bufferutil
+  - core-js
   - esbuild
+  - minidev
+  - vue-demi

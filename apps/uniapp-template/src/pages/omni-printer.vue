@@ -131,6 +131,7 @@ async function printTest(): Promise<void> {
       businessName: 'Omni-IO UniApp',
       orderId: `UNI-${Date.now()}`,
       useDithering: true,
+      encoding: 'gb18030',
     })
     status.value = 'print-success'
     pushLog('print success')
