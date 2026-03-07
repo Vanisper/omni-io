@@ -25,3 +25,18 @@ await demo.printTestPage()
 await demo.disconnect()
 ```
 
+## 稳定性回归（20 次）
+
+```ts
+import { runPrintStabilityRegression } from '@omni-io/demo-uniapp'
+
+const report = await runPrintStabilityRegression(demo, {
+  deviceId: devices[0].id,
+  rounds: 20,
+  delayMs: 100,
+  stopOnError: true,
+})
+
+console.log(report)
+```
+
