@@ -1,6 +1,6 @@
 type Handler<T> = (payload: T) => void
 
-export class EventEmitter<Events extends Record<string, unknown>> {
+export class EventEmitter<Events extends object> {
   private events = new Map<keyof Events, Set<Handler<Events[keyof Events]>>>()
 
   on<K extends keyof Events>(type: K, handler: Handler<Events[K]>): () => void {
@@ -30,7 +30,7 @@ export class EventEmitter<Events extends Record<string, unknown>> {
     const handlers = this.events.get(type)
     if (!handlers) return
 
-    for (const handler of handlers) {
+    for (const handler of Array.from(handlers)) {
       ;(handler as Handler<Events[K]>)(payload)
     }
   }

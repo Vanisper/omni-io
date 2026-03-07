@@ -18,6 +18,7 @@
     "dev": "tsdown --watch",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "lint": "tsc --noEmit -p tsconfig.json",
-    "test": "echo \"(todo) tests for @omni-io/core\""
+    "test": "vitest run",
+    "test:watch": "vitest"
   }
 }
