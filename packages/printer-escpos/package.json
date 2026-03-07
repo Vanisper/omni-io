@@ -1,0 +1,7 @@
+{
+  "name": "@omni-io/printer-escpos",
+  "version": "0.0.0",
+  "dependencies": {
+    "@omni-io/core": "workspace:*" 
+  }
+}
