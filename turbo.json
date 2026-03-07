@@ -8,6 +8,18 @@
     "dev": {
       "cache": false,
       "persistent": true
+    },
+    "typecheck": {
+      "dependsOn": ["build", "^build", "^typecheck"],
+      "outputs": []
+    },
+    "lint": {
+      "dependsOn": ["build", "^build", "^lint"],
+      "outputs": []
+    },
+    "test": {
+      "dependsOn": ["^test"],
+      "outputs": []
     }
   }
 }

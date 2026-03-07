@@ -1,16 +1,21 @@
 {
   "name": "omni-io",
   "version": "0.0.0",
-  "description": "",
-  "main": "index.js",
+  "private": true,
+  "description": "Omni I/O monorepo",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "build": "turbo run build",
+    "dev": "turbo run dev",
+    "typecheck": "turbo run typecheck",
+    "lint": "turbo run lint",
+    "test": "turbo run test"
   },
   "keywords": [],
-  "author": "",
-  "license": "ISC",
+  "license": "MIT",
   "packageManager": "pnpm@10.8.1",
   "devDependencies": {
-    "turbo": "^2.8.14"
+    "tsdown": "latest",
+    "turbo": "^2.8.14",
+    "typescript": "latest"
   }
 }

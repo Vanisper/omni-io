@@ -1,0 +1,9 @@
+{
+  "name": "@omni-io/tsconfig",
+  "version": "0.0.0",
+  "private": true,
+  "files": ["tsconfig"],
+  "exports": {
+    "./base.json": "./tsconfig/base.json"
+  }
+}
