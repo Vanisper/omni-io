@@ -29,8 +29,6 @@
 
 ```text
 omni-io/
-  apps/
-    demo-uniapp/
   packages/
     config/
       tsconfig/
@@ -58,6 +56,10 @@ omni-io/
         image/
           dithering.ts
           encodeBitmap.ts
+    demo-uniapp/
+      src/
+        flow.ts
+        regression.ts
   docs/
     MVP-实施清单-蓝牙设备与打印机.md
 ```
@@ -147,7 +149,7 @@ omni-io/
 ## M5 Demo 与回归（可交付）
 
 ### 任务
-- `apps/demo-uniapp` 完成示例流程：
+- `packages/demo-uniapp` 完成示例流程：
   - 扫描设备
   - 连接设备
   - 打印测试页（文本 + 图片）
@@ -190,7 +192,7 @@ omni-io/
 - [ ] Floyd-Steinberg 抖动封装。
 - [ ] 示例模板（小票、标签）沉淀。
 
-## `apps/demo-uniapp`
+## `packages/demo-uniapp`
 - [ ] 设备列表页。
 - [ ] 连接状态展示页。
 - [ ] 打印测试页。
@@ -266,4 +268,4 @@ omni-io/
 - M2：已完成（UniApp 适配器扫描/连接/发现/读写/notify 实现）。
 - M3：已完成（分包、队列、重试、chunk 日志实现与单测覆盖）。
 - M4：已完成（PrintJob 链式 API + 图片阈值/抖动打印）。
-- M5：已完成代码交付（`apps/demo-uniapp` 流程代码、错误码与用户提示文案、文档补齐）；真机连续打印与超距重连回归待实机验证。
+- M5：已完成代码交付（`packages/demo-uniapp` 流程代码、错误码与用户提示文案、文档补齐）；真机连续打印与超距重连回归待实机验证。

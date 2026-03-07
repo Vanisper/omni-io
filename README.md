@@ -8,7 +8,7 @@
 - `@omni-io/adapter-uniapp`: UniApp BLE 运行时适配层（扫描、连接、服务/特征值发现、读写、notify）。
 - `@omni-io/transport-ble`: 将 `BaseAdapter` 桥接为 `ITransport`，提供 MTU 分包、串行发送队列、重试和 chunk 日志。
 - `@omni-io/printer-escpos`: ESC/POS 指令层，提供 `PrintJob` 链式 API、文本编码策略、阈值/抖动图片打印。
-- `@omni-io/demo-uniapp` (`apps/demo-uniapp`): 可复用 demo 流程（扫描 -> 连接 -> 打印测试页 -> 断开）。
+- `@omni-io/demo-uniapp` (`packages/demo-uniapp`): 可复用 demo 流程（扫描 -> 连接 -> 打印测试页 -> 断开）。
 
 ## 快速开始
 
@@ -51,4 +51,3 @@ await transport.disconnect()
 - 扫描不到设备：检查蓝牙开关、定位权限、设备广播状态，必要时重启蓝牙。
 - 提示“设备未连接”或“发送失败”：先重新连接，再降低 `mtu`、增大 `writeIntervalMs`。
 - 中文乱码：为 `PrintJob` 注入真实 GBK 编码器，或切换打印机编码页与代码侧配置一致。
-
