@@ -89,6 +89,75 @@ describe('PrintJob', () => {
     ].join('\n'))
   })
 
+  it('supports auto column widths from content', () => {
+    const bytes = new PrintJob({ encoding: 'ascii' }).table({
+      border: 'ascii',
+      columns: [
+        { width: 'auto' },
+        { align: 'right', width: 'auto' },
+      ],
+      rows: [
+        ['Latte', '24.00'],
+        ['Tea', '8.00'],
+      ],
+    }).toBytes()
+
+    expect(asAscii(bytes)).toBe([
+      '+-------+-------+',
+      '| Latte | 24.00 |',
+      '| Tea   |  8.00 |',
+      '+-------+-------+',
+      '',
+    ].join('\n'))
+  })
+
+  it('aligns table within paper width', () => {
+    const bytes = new PrintJob({ encoding: 'ascii' }).table({
+      columns: [
+        { width: 4 },
+        { align: 'right', width: 4 },
+      ],
+      paperWidth: 20,
+      rows: [['A', '2']],
+      tableAlign: 'center',
+    }).toBytes()
+
+    expect(asAscii(bytes)).toBe([
+      '     A       2',
+      '',
+    ].join('\n'))
+  })
+
+  it('expands auto columns to fit paper width', () => {
+    const bytes = new PrintJob({ encoding: 'ascii' }).table({
+      columns: [
+        { width: 'auto' },
+        { align: 'right', width: 4 },
+      ],
+      paperWidth: 20,
+      rows: [['A', '2.00']],
+    }).toBytes()
+
+    expect(asAscii(bytes)).toBe([
+      'A               2.00',
+      '',
+    ].join('\n'))
+  })
+
+  it('renders raster table border using image commands', () => {
+    const bytes = new PrintJob({ encoding: 'ascii' }).table({
+      border: 'raster',
+      columns: [
+        { width: 4 },
+        { align: 'right', width: 4 },
+      ],
+      rows: [['Latte', '2']],
+    }).toBytes()
+
+    expect(countSequence(bytes, Uint8Array.from([0x1d, 0x76, 0x30, 0x00]))).toBe(2)
+    expect(containsSequence(bytes, Uint8Array.from(asciiCodes('| Latt |    2 |')))).toBe(true)
+  })
+
   it('renders threshold image command', () => {
     const image = createStripedImage()
     const bytes = new PrintJob().image(image).toBytes()
@@ -169,4 +238,44 @@ function createGradientImage(width: number, height: number): RasterImageData {
 
 function asAscii(bytes: Uint8Array): string {
   return String.fromCharCode(...bytes)
+}
+
+function asciiCodes(content: string): number[] {
+  return Array.from(content).map((char) => char.charCodeAt(0))
+}
+
+function containsSequence(source: Uint8Array, sequence: Uint8Array): boolean {
+  if (sequence.length === 0) return true
+  for (let i = 0; i <= source.length - sequence.length; i += 1) {
+    let matched = true
+    for (let j = 0; j < sequence.length; j += 1) {
+      if ((source[i + j] ?? -1) !== (sequence[j] ?? -2)) {
+        matched = false
+        break
+      }
+    }
+    if (matched) return true
+  }
+  return false
+}
+
+function countSequence(source: Uint8Array, sequence: Uint8Array): number {
+  if (sequence.length === 0) return 0
+
+  let count = 0
+  for (let i = 0; i <= source.length - sequence.length; i += 1) {
+    let matched = true
+    for (let j = 0; j < sequence.length; j += 1) {
+      if ((source[i + j] ?? -1) !== (sequence[j] ?? -2)) {
+        matched = false
+        break
+      }
+    }
+    if (matched) {
+      count += 1
+      i += sequence.length - 1
+    }
+  }
+
+  return count
 }

@@ -4,7 +4,7 @@ import iconv from 'iconv-lite'
 
 export type PrintEncoding = 'ascii' | 'gb18030' | 'gbk' | 'utf-8'
 export type PrintTableAlign = 'center' | 'left' | 'right'
-export type PrintTableBorder = 'ascii' | 'none'
+export type PrintTableBorder = 'ascii' | 'none' | 'raster'
 export type PrintTableOverflow = 'clip' | 'ellipsis' | 'wrap'
 
 export interface PrintJobOptions {
@@ -19,7 +19,7 @@ export interface PrintJobOptions {
 export interface PrintTableColumn {
   align?: PrintTableAlign
   overflow?: PrintTableOverflow
-  width: number
+  width: number | 'auto'
 }
 
 export interface PrintTableCell {
@@ -39,8 +39,10 @@ export interface PrintTableOptions {
   drawRowSeparator?: boolean
   header?: PrintTableRow
   lineBreak?: string
+  paperWidth?: number
   padding?: number
   rows: PrintTableRow[]
+  tableAlign?: PrintTableAlign
 }
 
 export class PrintJob {
@@ -102,9 +104,60 @@ export class PrintJob {
   }
 
   table(options: PrintTableOptions): this {
+    if (options.border === 'raster') {
+      return this.appendRasterBorderTable(options)
+    }
+
     const rendered = renderTable(options)
     if (!rendered) return this
     return this.text(rendered)
+  }
+
+  private appendRasterBorderTable(options: PrintTableOptions): this {
+    if (options.columns.length === 0) return this
+    if (!options.header && options.rows.length === 0) return this
+
+    const columns = resolveTableColumns(options, 'ascii')
+    const lineBreak = options.lineBreak ?? '\n'
+    const drawHeaderSeparator = options.drawHeaderSeparator ?? Boolean(options.header)
+    const drawRowSeparator = options.drawRowSeparator ?? false
+    const padding = clampNonNegativeInteger(options.padding ?? 1)
+    const paperWidth = normalizePaperWidth(options.paperWidth)
+    const tableAlign = options.tableAlign ?? 'left'
+    const divider = createAsciiDivider(columns, padding)
+    const ruleWidthChars = Math.max(1, paperWidth ?? displayWidth(divider))
+
+    const appendRule = () => {
+      this.append(createHorizontalRuleCommand(ruleWidthChars))
+    }
+    const appendTextRows = (rows: string[]) => {
+      for (const row of rows) {
+        const line = paperWidth
+          ? alignTableLine(row, paperWidth, tableAlign)
+          : row
+        this.text(`${line}${lineBreak}`)
+      }
+    }
+
+    appendRule()
+
+    if (options.header) {
+      appendTextRows(renderTableRow(options.header, columns, 'ascii', ' ', padding))
+      if (drawHeaderSeparator) {
+        appendRule()
+      }
+    }
+
+    for (let index = 0; index < options.rows.length; index += 1) {
+      const row = options.rows[index] ?? []
+      appendTextRows(renderTableRow(row, columns, 'ascii', ' ', padding))
+      if (drawRowSeparator && index < options.rows.length - 1) {
+        appendRule()
+      }
+    }
+
+    appendRule()
+    return this
   }
 
   clear(): this {
@@ -204,11 +257,13 @@ function renderTable(options: PrintTableOptions): string {
   if (!options.header && options.rows.length === 0) return ''
 
   const border = options.border ?? 'none'
-  const columns = options.columns.map(normalizeTableColumn)
+  const columns = resolveTableColumns(options, border)
   const lineBreak = options.lineBreak ?? '\n'
   const columnSeparator = options.columnSeparator ?? ' '
   const drawHeaderSeparator = options.drawHeaderSeparator ?? Boolean(options.header)
   const drawRowSeparator = options.drawRowSeparator ?? false
+  const paperWidth = normalizePaperWidth(options.paperWidth)
+  const tableAlign = options.tableAlign ?? 'left'
   const padding = border === 'ascii'
     ? clampNonNegativeInteger(options.padding ?? 1)
     : 0
@@ -241,14 +296,18 @@ function renderTable(options: PrintTableOptions): string {
     lines.push(divider)
   }
 
-  return `${lines.join(lineBreak)}${lineBreak}`
+  const alignedLines = paperWidth
+    ? lines.map((line) => alignTableLine(line, paperWidth, tableAlign))
+    : lines
+
+  return `${alignedLines.join(lineBreak)}${lineBreak}`
 }
 
 function normalizeTableColumn(column: PrintTableColumn): NormalizedTableColumn {
   return {
     align: column.align ?? 'left',
     overflow: column.overflow ?? 'wrap',
-    width: clampColumnWidth(column.width),
+    width: typeof column.width === 'number' ? clampColumnWidth(column.width) : 1,
   }
 }
 
@@ -478,4 +537,194 @@ function clampNonNegativeInteger(value: number): number {
   if (!Number.isFinite(value)) return 0
   if (value < 0) return 0
   return Math.floor(value)
+}
+
+function resolveTableColumns(options: PrintTableOptions, border: PrintTableBorder): NormalizedTableColumn[] {
+  const columns = options.columns.map(normalizeTableColumn)
+  const preferredWidths = options.columns.map((column, columnIndex) => {
+    if (typeof column.width === 'number') {
+      return clampColumnWidth(column.width)
+    }
+    return measureAutoColumnWidth(options, columnIndex)
+  })
+  const autoIndexes = options.columns.reduce<number[]>((indexes, column, index) => {
+    if (column.width === 'auto') {
+      indexes.push(index)
+    }
+    return indexes
+  }, [])
+
+  let widths = [...preferredWidths]
+  const paperWidth = normalizePaperWidth(options.paperWidth)
+  if (!paperWidth) {
+    return columns.map((column, index) => ({
+      ...column,
+      width: widths[index] ?? 1,
+    }))
+  }
+
+  const contentBudget = computeContentBudget(options, border, paperWidth)
+  if (contentBudget < 1) {
+    return columns.map((column) => ({
+      ...column,
+      width: 1,
+    }))
+  }
+
+  const currentTotal = widths.reduce((sum, width) => sum + width, 0)
+  if (currentTotal < contentBudget && autoIndexes.length > 0) {
+    widths = distributeExtraWidth(widths, autoIndexes, contentBudget - currentTotal)
+  } else if (currentTotal > contentBudget) {
+    widths = shrinkWidths(widths, contentBudget, autoIndexes.length > 0 ? autoIndexes : widths.map((_, index) => index))
+    const reducedTotal = widths.reduce((sum, width) => sum + width, 0)
+    if (reducedTotal > contentBudget && autoIndexes.length > 0) {
+      widths = shrinkWidths(widths, contentBudget, widths.map((_, index) => index))
+    }
+  }
+
+  return columns.map((column, index) => ({
+    ...column,
+    width: widths[index] ?? 1,
+  }))
+}
+
+function measureAutoColumnWidth(options: PrintTableOptions, columnIndex: number): number {
+  let maxWidth = 1
+  const values = collectColumnValues(options, columnIndex)
+
+  for (const value of values) {
+    const text = extractCellText(value)
+    for (const line of text.split('\n')) {
+      maxWidth = Math.max(maxWidth, displayWidth(line))
+    }
+  }
+
+  return clampColumnWidth(maxWidth)
+}
+
+function collectColumnValues(options: PrintTableOptions, columnIndex: number): PrintTableValue[] {
+  const values: PrintTableValue[] = []
+
+  if (options.header) {
+    values.push(options.header[columnIndex])
+  }
+
+  for (const row of options.rows) {
+    values.push(row[columnIndex])
+  }
+
+  return values
+}
+
+function extractCellText(value: PrintTableValue): string {
+  if (isTableCellObject(value)) {
+    return toCellText(value.value)
+  }
+  return toCellText(value)
+}
+
+function computeContentBudget(options: PrintTableOptions, border: PrintTableBorder, paperWidth: number): number {
+  const columnsCount = options.columns.length
+  if (columnsCount === 0) return 0
+
+  if (border === 'ascii') {
+    const padding = clampNonNegativeInteger(options.padding ?? 1)
+    const overhead = (columnsCount + 1) + (columnsCount * padding * 2)
+    return Math.max(0, paperWidth - overhead)
+  }
+
+  const separator = options.columnSeparator ?? ' '
+  const separatorWidth = Math.max(0, columnsCount - 1) * displayWidth(separator)
+  return Math.max(0, paperWidth - separatorWidth)
+}
+
+function distributeExtraWidth(widths: number[], autoIndexes: number[], extra: number): number[] {
+  if (extra <= 0 || autoIndexes.length === 0) return widths
+  const next = [...widths]
+
+  for (let i = 0; i < extra; i += 1) {
+    const index = autoIndexes[i % autoIndexes.length]
+    if (index === undefined) continue
+    next[index] = (next[index] ?? 1) + 1
+  }
+
+  return next
+}
+
+function shrinkWidths(widths: number[], budget: number, targetIndexes: number[]): number[] {
+  const next = [...widths]
+  let total = next.reduce((sum, width) => sum + width, 0)
+  if (total <= budget) return next
+
+  while (total > budget) {
+    let candidateIndex = -1
+    let candidateWidth = -1
+
+    for (const index of targetIndexes) {
+      const width = next[index] ?? 1
+      if (width > 1 && width > candidateWidth) {
+        candidateWidth = width
+        candidateIndex = index
+      }
+    }
+
+    if (candidateIndex < 0) {
+      break
+    }
+
+    next[candidateIndex] = (next[candidateIndex] ?? 1) - 1
+    total -= 1
+  }
+
+  return next
+}
+
+function normalizePaperWidth(value: number | undefined): number | null {
+  if (typeof value !== 'number') return null
+  if (!Number.isFinite(value)) return null
+  if (value < 1) return null
+  return Math.floor(value)
+}
+
+function alignTableLine(line: string, paperWidth: number, align: PrintTableAlign): string {
+  const width = displayWidth(line)
+  if (width >= paperWidth) return line
+
+  const leftPad = align === 'right'
+    ? paperWidth - width
+    : align === 'center'
+      ? Math.floor((paperWidth - width) / 2)
+      : 0
+
+  return `${repeatChar(' ', leftPad)}${line}`
+}
+
+function createHorizontalRuleCommand(widthChars: number): Uint8Array {
+  const width = Math.max(8, widthChars * 8)
+  const height = 8
+  const thickness = 1
+  const center = Math.floor(height / 2)
+  const startY = Math.max(0, center - Math.floor(thickness / 2))
+  const endY = Math.min(height - 1, startY + thickness - 1)
+  const data = new Uint8ClampedArray(width * height * 4)
+
+  for (let offset = 0; offset < data.length; offset += 4) {
+    data[offset] = 255
+    data[offset + 1] = 255
+    data[offset + 2] = 255
+    data[offset + 3] = 255
+  }
+
+  for (let y = startY; y <= endY; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const offset = (y * width + x) * 4
+      data[offset] = 0
+      data[offset + 1] = 0
+      data[offset + 2] = 0
+      data[offset + 3] = 255
+    }
+  }
+
+  const prepared = createThresholdImage({ data, height, width })
+  return encodeBitmapToGSv0(prepared, 0)
 }

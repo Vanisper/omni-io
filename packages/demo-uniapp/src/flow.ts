@@ -270,6 +270,7 @@ export class UniappPrinterDemoFlow {
       .setAlign('left')
       .text(`Order: ${orderId}\n`)
       .text(`Time: ${timeText}\n`)
+      .setAlign('center')
       .text('------------------------------\n')
       .table({
         columns: [
@@ -283,9 +284,11 @@ export class UniappPrinterDemoFlow {
           ['Total', '', '￥42.00'],
         ],
       })
+      .setAlign('left')
 
     if (options.image) {
       job.feed(1)
+      job.setAlign('center')
       if (options.useDithering ?? true) {
         job.imageWithDithering(options.image, {
           maxWidth: options.imageMaxWidth ?? DEFAULT_IMAGE_MAX_WIDTH,
@@ -295,6 +298,7 @@ export class UniappPrinterDemoFlow {
           maxWidth: options.imageMaxWidth ?? DEFAULT_IMAGE_MAX_WIDTH,
         })
       }
+      job.setAlign('left')
     }
 
     return job.feed(2).cut()

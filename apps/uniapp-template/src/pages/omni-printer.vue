@@ -407,7 +407,7 @@ onUnload(() => {
         Omni BLE Printer Demo
       </view>
       <view class="hint">
-        默认自动发现可写特征并协商 MTU；如需固定通道，可在页面顶部填写 UUID 常量。上传图片会自动缩放到打印可控尺寸。
+        默认自动发现可写特征并协商 MTU；如需固定通道，可在页面顶部填写 UUID 常量。上传图片会自动缩放并居中打印。
       </view>
 
       <button :disabled="scanning" @click="scanDevices">

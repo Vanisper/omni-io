@@ -125,6 +125,7 @@ describe('UniappPrinterDemoFlow', () => {
     expect(onChunkLog).toHaveBeenCalled()
 
     const merged = concat(adapter.writes)
+    expect(containsSequence(merged, Uint8Array.from([0x1b, 0x61, 0x01, 0x1d, 0x76, 0x30]))).toBe(true)
     expect(containsSequence(merged, Uint8Array.from([0x1d, 0x56, 0x42, 0x00]))).toBe(true)
 
     await flow.disconnect()
@@ -186,14 +187,15 @@ describe('UniappPrinterDemoFlow', () => {
     await flow.printTestPage({ orderId: 'NEGOTIATED-MTU' })
 
     expect(adapter.mtuNegotiationRequests).toEqual([{ maxMtu: 512, minMtu: 23 }])
-    expect(adapter.writes.length).toBe(1)
+    expect(adapter.writes.length).toBeGreaterThan(0)
+    expect(adapter.writes.every((chunk) => chunk.length <= 244)).toBe(true)
     expect(onMtuResolved).toHaveBeenCalledWith({
       attempts: [267, 145, 206, 236, 251, 243, 247, 249, 250],
       chunkSize: 244,
       negotiatedMtu: 247,
       source: 'negotiated',
     })
-    expect(onChunkLog).toHaveBeenCalledTimes(1)
+    expect(onChunkLog).toHaveBeenCalledTimes(adapter.writes.length)
   })
 
   it('prints default amount lines with gbk yuan sign bytes', async () => {

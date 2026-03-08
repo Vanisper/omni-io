@@ -52,6 +52,15 @@ const job = new PrintJob({ encoding: 'gbk' })
       ['Brownie', 'x1', '￥18.00'],
       ['Total', '', '￥42.00'],
     ],
+    // 可选：按纸宽居中（58mm 常用约 32 列，80mm 常用约 48 列）
+    // paperWidth: 32,
+    // tableAlign: 'center',
+    // 可选：自动列宽（由内容推断，可与 paperWidth 组合）
+    // columns: [{ width: 'auto' }, { align: 'right', width: 'auto' }],
+    // 可选：raster 横线边框（顶部/分隔/底部是位图真线）
+    // border: 'raster',
+    // 可选：兼容部分设备换行符要求
+    // lineBreak: '\r\n',
   })
   .feed(2)
   .cut()
