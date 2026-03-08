@@ -34,6 +34,29 @@ await demo.printTestPage({
 await demo.disconnect()
 ```
 
+`PrintJob` 已支持 `table` 排版，可用于商品明细等复杂票据：
+
+```ts
+import { PrintJob } from '@omni-io/printer-escpos'
+
+const job = new PrintJob({ encoding: 'gbk' })
+  .init()
+  .table({
+    columns: [
+      { width: 16 },
+      { align: 'right', width: 4 },
+      { align: 'right', width: 10 },
+    ],
+    rows: [
+      ['Latte', 'x1', '￥24.00'],
+      ['Brownie', 'x1', '￥18.00'],
+      ['Total', '', '￥42.00'],
+    ],
+  })
+  .feed(2)
+  .cut()
+```
+
 ## 打印图片示例
 
 ```ts

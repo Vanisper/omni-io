@@ -271,9 +271,18 @@ export class UniappPrinterDemoFlow {
       .text(`Order: ${orderId}\n`)
       .text(`Time: ${timeText}\n`)
       .text('------------------------------\n')
-      .text('Latte x1              ￥24.00\n')
-      .text('Brownie x1            ￥18.00\n')
-      .text('Total                 ￥42.00\n')
+      .table({
+        columns: [
+          { width: 16 },
+          { align: 'right', width: 4 },
+          { align: 'right', width: 10 },
+        ],
+        rows: [
+          ['Latte', 'x1', '￥24.00'],
+          ['Brownie', 'x1', '￥18.00'],
+          ['Total', '', '￥42.00'],
+        ],
+      })
 
     if (options.image) {
       job.feed(1)

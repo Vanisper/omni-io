@@ -44,6 +44,51 @@ describe('PrintJob', () => {
     expect(Array.from(bytes)).toEqual([0xd6, 0xd0, 0x81, 0x30, 0x84, 0x36, 0x32, 0x34, 0x2e, 0x30, 0x30])
   })
 
+  it('renders table rows with per-column alignment', () => {
+    const bytes = new PrintJob({ encoding: 'ascii' }).table({
+      columns: [
+        { width: 12 },
+        { align: 'right', width: 4 },
+        { align: 'right', width: 8 },
+      ],
+      rows: [
+        ['Latte', 'x1', '24.00'],
+        ['Brownie', 'x1', '18.00'],
+        ['Total', '', '42.00'],
+      ],
+    }).toBytes()
+
+    expect(asAscii(bytes)).toBe([
+      'Latte          x1    24.00',
+      'Brownie        x1    18.00',
+      'Total                42.00',
+      '',
+    ].join('\n'))
+  })
+
+  it('renders ascii-border table and wraps long cells', () => {
+    const bytes = new PrintJob({ encoding: 'ascii' }).table({
+      border: 'ascii',
+      columns: [
+        { width: 10 },
+        { align: 'right', width: 6 },
+      ],
+      header: ['Item', 'Amount'],
+      rows: [['Super Latte with milk', '24.00']],
+    }).toBytes()
+
+    expect(asAscii(bytes)).toBe([
+      '+------------+--------+',
+      '| Item       | Amount |',
+      '+------------+--------+',
+      '| Super Latt |  24.00 |',
+      '| e with mil |        |',
+      '| k          |        |',
+      '+------------+--------+',
+      '',
+    ].join('\n'))
+  })
+
   it('renders threshold image command', () => {
     const image = createStripedImage()
     const bytes = new PrintJob().image(image).toBytes()
@@ -120,4 +165,8 @@ function createGradientImage(width: number, height: number): RasterImageData {
   }
 
   return { data, height, width }
+}
+
+function asAscii(bytes: Uint8Array): string {
+  return String.fromCharCode(...bytes)
 }

@@ -7,7 +7,7 @@
 - `@omni-io/core`: 抽象接口、连接状态类型、`EventEmitter`、`TaskQueue`、`Reconnector`、统一错误码与用户提示映射。
 - `@omni-io/adapter-uniapp`: UniApp BLE 运行时适配层（扫描、连接、服务/特征值发现、读写、notify）。
 - `@omni-io/transport-ble`: 将 `BaseAdapter` 桥接为 `ITransport`，提供 MTU 分包、串行发送队列、重试和 chunk 日志。
-- `@omni-io/printer-escpos`: ESC/POS 指令层，提供 `PrintJob` 链式 API、文本编码策略、阈值/抖动图片打印。
+- `@omni-io/printer-escpos`: ESC/POS 指令层，提供 `PrintJob` 链式 API、文本编码策略、阈值/抖动图片打印、`table` 排版封装。
 - `@omni-io/demo-uniapp` (`packages/demo-uniapp`): 可复用 demo 流程（扫描 -> 连接 -> 打印测试页 -> 断开）。
 
 ## 快速开始
