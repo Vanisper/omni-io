@@ -26,7 +26,7 @@ type UniAppBleRequiredApi = Pick<
 
 type UniAppBleOptionalApi = Pick<
   UniNamespace.Uni,
-  'closeBluetoothAdapter' | 'offBluetoothDeviceFound' | 'offBLECharacteristicValueChange'
+  'closeBluetoothAdapter' | 'offBluetoothDeviceFound' | 'offBLECharacteristicValueChange' | 'setBLEMTU' | 'getBLEMTU'
 >
 
 export type UniAppBleApi = UniAppBleRequiredApi & Partial<UniAppBleOptionalApi>
@@ -72,9 +72,23 @@ export interface UniAppBleAdapterOptions {
   writeType?: UniBleWriteType
 }
 
+export interface UniBleMtuNegotiationOptions {
+  maxMtu?: number
+  minMtu?: number
+}
+
+export interface UniBleMtuNegotiationResult {
+  attempts: number[]
+  mtu: number
+  payloadSize: number
+}
+
 type UniApiMethod<TKey extends keyof UniAppBleApi> = Extract<UniAppBleApi[TKey], (...args: any[]) => any>
 
 const DEFAULT_READ_TIMEOUT_MS = 3000
+const BLE_MIN_MTU = 23
+const BLE_MAX_MTU = 512
+const BLE_ATT_WRITE_OVERHEAD_BYTES = 3
 const UNI_BLE_ERROR_CODE_PATTERN = /(?:errCode|code)\s*[:=]\s*(-?\d+)/i
 const UNI_BLE_ERROR_META_BY_CODE: Record<number, UniBleErrorMeta> = {
   0: {
@@ -273,6 +287,80 @@ export class UniAppBleAdapter extends BaseAdapter {
     })
 
     this.removeNotifyCallbacksForDevice(deviceId)
+  }
+
+  async negotiateMtu(
+    deviceId: string,
+    options: UniBleMtuNegotiationOptions = {},
+  ): Promise<UniBleMtuNegotiationResult | null> {
+    await this.ensureInitialized()
+
+    const setBleMtu = this.uni.setBLEMTU
+    if (!setBleMtu) {
+      return null
+    }
+
+    const min = this.clampMtu(options.minMtu ?? BLE_MIN_MTU)
+    const max = this.clampMtu(options.maxMtu ?? BLE_MAX_MTU)
+    let low = Math.min(min, max)
+    let high = Math.max(min, max)
+    let best: number | null = null
+    const attempts: number[] = []
+
+    while (low <= high) {
+      const mid = Math.floor((low + high + 1) / 2)
+      attempts.push(mid)
+
+      try {
+        await this.request<Record<string, unknown>>(({ success, fail }) => {
+          setBleMtu({
+            deviceId,
+            /**
+             * 最大传输单元
+             * @description (22, 512)区间内，单位 `bytes`
+             */
+            mtu: mid,
+            success,
+            fail,
+          })
+        }, {
+          code: 'ERR_BLE_CONNECT_FAILED',
+          operation: `setBLEMTU failed (mtu=${mid})`,
+          successErrCodes: [-1],
+        })
+
+        best = mid
+        low = mid + 1
+      } catch (error) {
+        if (this.isMtuNegotiationUnsupported(error)) {
+          return best === null
+            ? null
+            : {
+                attempts,
+                mtu: best,
+                payloadSize: this.mtuToPayloadSize(best),
+              }
+        }
+
+        if (this.shouldAbortMtuNegotiation(error)) {
+          throw error
+        }
+
+        high = mid - 1
+      }
+    }
+
+    const verified = await this.tryGetMtu(deviceId)
+    const resolvedMtu = verified ?? best
+    if (resolvedMtu === null) {
+      return null
+    }
+
+    return {
+      attempts,
+      mtu: resolvedMtu,
+      payloadSize: this.mtuToPayloadSize(resolvedMtu),
+    }
   }
 
   async discoverServices(deviceId: string): Promise<string[]> {
@@ -739,6 +827,76 @@ export class UniAppBleAdapter extends BaseAdapter {
     }
 
     return Math.trunc(parsed)
+  }
+
+  private shouldAbortMtuNegotiation(error: unknown): boolean {
+    const code = this.extractUniErrCodeFromOmniError(error)
+    if (typeof code !== 'number') return false
+
+    return [
+      10000, // not init
+      10001, // not available
+      10002, // no device
+      10003, // connection fail
+      10006, // no connection
+      10012, // timeout
+      10013, // invalid_data
+    ].includes(code)
+  }
+
+  private isMtuNegotiationUnsupported(error: unknown): boolean {
+    const code = this.extractUniErrCodeFromOmniError(error)
+    return code === 10009 // system not support
+  }
+
+  private extractUniErrCodeFromOmniError(error: unknown): number | undefined {
+    if (!(error instanceof OmniIoError)) {
+      return undefined
+    }
+
+    return this.parseUniErrCode(error.details?.uniErrCode)
+  }
+
+  private clampMtu(value: number): number {
+    if (!Number.isFinite(value)) return BLE_MIN_MTU
+    if (value < BLE_MIN_MTU) return BLE_MIN_MTU
+    if (value > BLE_MAX_MTU) return BLE_MAX_MTU
+    return Math.floor(value)
+  }
+
+  private mtuToPayloadSize(mtu: number): number {
+    return Math.max(1, mtu - BLE_ATT_WRITE_OVERHEAD_BYTES)
+  }
+
+  private async tryGetMtu(deviceId: string): Promise<number | null> {
+    const getBleMtu = this.uni.getBLEMTU
+    if (typeof getBleMtu !== 'function') {
+      return null
+    }
+
+    try {
+      const response = await this.request<{ mtu?: number }>(({ success, fail }) => {
+        getBleMtu({
+          deviceId,
+          success,
+          fail,
+        })
+      }, {
+        code: 'ERR_BLE_CONNECT_FAILED',
+        operation: 'getBLEMTU failed',
+      })
+
+      const mtu = this.parseUniErrCode(response.mtu)
+      if (typeof mtu !== 'number') {
+        return null
+      }
+      return this.clampMtu(mtu)
+    } catch (error) {
+      if (this.isMtuNegotiationUnsupported(error) || this.shouldAbortMtuNegotiation(error)) {
+        return null
+      }
+      return null
+    }
   }
 
   private toUniWriteValue(data: ArrayBuffer): UniNamespace.WriteBLECharacteristicValueOptions['value'] {

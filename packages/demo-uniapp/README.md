@@ -18,6 +18,10 @@ const demo = new UniappPrinterDemoFlow(adapter, {
   // 可选：不传 serviceId/characteristicId 时，连接阶段会自动发现可写通道
   // serviceId: '0000FF00-0000-1000-8000-00805F9B34FB',
   // characteristicId: '0000FF01-0000-1000-8000-00805F9B34FB',
+  // 可选：自动协商最大 MTU（默认开启，二分法逼近可用上限）
+  // mtuNegotiation: { minMtu: 23, maxMtu: 512 },
+  // 可选：固定分包 payload（设置后将跳过协商）
+  // mtu: 180,
 })
 
 const devices = await demo.scan({ durationMs: 3000 })

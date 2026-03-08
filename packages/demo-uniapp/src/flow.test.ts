@@ -5,6 +5,8 @@ import { UniappPrinterDemoFlow } from './flow'
 class FakeAdapter extends BaseAdapter {
   connectError: unknown = null
   disconnectCount = 0
+  mtuNegotiationResult: { attempts: number[]; mtu: number; payloadSize: number } | null = null
+  mtuNegotiationRequests: Array<{ maxMtu?: number; minMtu?: number }> = []
   readonly writes: Uint8Array[] = []
   characteristicsByService: Record<string, BleCharacteristic[]> = {
     service: [
@@ -58,6 +60,14 @@ class FakeAdapter extends BaseAdapter {
 
   async write(_deviceId: string, _serviceId: string, _characteristicId: string, data: ArrayBuffer): Promise<void> {
     this.writes.push(new Uint8Array(data))
+  }
+
+  async negotiateMtu(
+    _deviceId: string,
+    options?: { maxMtu?: number; minMtu?: number },
+  ): Promise<{ attempts: number[]; mtu: number; payloadSize: number } | null> {
+    this.mtuNegotiationRequests.push(options ?? {})
+    return this.mtuNegotiationResult
   }
 
   async read(_deviceId: string, _serviceId: string, _characteristicId: string): Promise<ArrayBuffer> {
@@ -149,6 +159,41 @@ describe('UniappPrinterDemoFlow', () => {
     await flow.printTestPage({ orderId: 'AUTO-1' })
 
     expect(adapter.writes.length).toBeGreaterThan(0)
+  })
+
+  it('applies negotiated mtu when fixed mtu is not configured', async () => {
+    const adapter = new FakeAdapter([{ id: 'device-1', name: 'Thermal Printer' }])
+    adapter.mtuNegotiationResult = {
+      attempts: [267, 145, 206, 236, 251, 243, 247, 249, 250],
+      mtu: 247,
+      payloadSize: 244,
+    }
+    const onMtuResolved = vi.fn()
+    const onChunkLog = vi.fn()
+    const flow = new UniappPrinterDemoFlow(adapter, {
+      mtuNegotiation: {
+        maxMtu: 512,
+        minMtu: 23,
+      },
+      serviceId: 'service',
+      writeIntervalMs: 0,
+    }, {
+      onChunkLog,
+      onMtuResolved,
+    })
+
+    await flow.connect('device-1')
+    await flow.printTestPage({ orderId: 'NEGOTIATED-MTU' })
+
+    expect(adapter.mtuNegotiationRequests).toEqual([{ maxMtu: 512, minMtu: 23 }])
+    expect(adapter.writes.length).toBe(1)
+    expect(onMtuResolved).toHaveBeenCalledWith({
+      attempts: [267, 145, 206, 236, 251, 243, 247, 249, 250],
+      chunkSize: 244,
+      negotiatedMtu: 247,
+      source: 'negotiated',
+    })
+    expect(onChunkLog).toHaveBeenCalledTimes(1)
   })
 
   it('prints default amount lines with gbk yuan sign bytes', async () => {

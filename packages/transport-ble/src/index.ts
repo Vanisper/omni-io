@@ -29,7 +29,7 @@ const DEFAULT_RETRY_DELAY_MS = 20
 export class BleTransport implements ITransport {
   private readonly queue = new TaskQueue()
   private connected = false
-  private readonly mtu: number
+  private chunkSize: number
   private readonly maxWriteRetries: number
   private readonly onChunkLog: ((event: BleChunkLog) => void) | undefined
   private readonly retryDelayMs: number
@@ -39,7 +39,7 @@ export class BleTransport implements ITransport {
     private readonly adapter: BaseAdapter,
     private readonly options: BleTransportOptions,
   ) {
-    this.mtu = this.toPositiveInteger(options.mtu, DEFAULT_MTU)
+    this.chunkSize = this.toPositiveInteger(options.mtu, DEFAULT_MTU)
     this.maxWriteRetries = this.toNonNegativeInteger(options.maxWriteRetries, DEFAULT_MAX_WRITE_RETRIES)
     this.retryDelayMs = this.toNonNegativeInteger(options.retryDelayMs, DEFAULT_RETRY_DELAY_MS)
     this.writeIntervalMs = this.toNonNegativeInteger(options.writeIntervalMs, DEFAULT_WRITE_INTERVAL_MS)
@@ -48,6 +48,15 @@ export class BleTransport implements ITransport {
 
   get isConnected(): boolean {
     return this.connected
+  }
+
+  get mtu(): number {
+    return this.chunkSize
+  }
+
+  setMtu(value: number): number {
+    this.chunkSize = this.toPositiveInteger(value, this.chunkSize)
+    return this.chunkSize
   }
 
   async connect(): Promise<void> {
@@ -79,8 +88,8 @@ export class BleTransport implements ITransport {
 
   private split(data: Uint8Array): Uint8Array[] {
     const chunks: Uint8Array[] = []
-    for (let offset = 0; offset < data.length; offset += this.mtu) {
-      const view = data.subarray(offset, offset + this.mtu)
+    for (let offset = 0; offset < data.length; offset += this.chunkSize) {
+      const view = data.subarray(offset, offset + this.chunkSize)
       chunks.push(Uint8Array.from(view))
     }
 

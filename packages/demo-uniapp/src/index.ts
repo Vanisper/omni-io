@@ -2,7 +2,9 @@ export {
   UniappPrinterDemoFlow,
   type DemoBleConfig,
   type DemoHooks,
+  type DemoMtuNegotiationOptions,
   type DemoPrintOptions,
+  type DemoResolvedMtu,
   type DemoScanOptions,
 } from './flow'
 export {

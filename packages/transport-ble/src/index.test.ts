@@ -187,4 +187,26 @@ describe('BleTransport', () => {
 
     vi.useRealTimers()
   })
+
+  it('supports runtime mtu update after connect', async () => {
+    const adapter = new FakeAdapter()
+    const transport = new BleTransport(adapter, {
+      characteristicId: 'char',
+      deviceId: 'device',
+      mtu: 20,
+      serviceId: 'service',
+      writeIntervalMs: 0,
+    })
+
+    await transport.connect()
+    expect(transport.mtu).toBe(20)
+
+    transport.setMtu(64)
+    expect(transport.mtu).toBe(64)
+
+    await transport.send(Uint8Array.from({ length: 100 }, (_, i) => i))
+    expect(adapter.writes.length).toBe(2)
+    expect(adapter.writes[0]?.length).toBe(64)
+    expect(adapter.writes[1]?.length).toBe(36)
+  })
 })

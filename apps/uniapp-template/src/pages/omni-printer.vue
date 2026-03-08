@@ -45,7 +45,11 @@ const adapter = new UniAppBleAdapter(uni)
 const flow = new UniappPrinterDemoFlow(adapter, {
   characteristicId: CHARACTERISTIC_UUID || undefined,
   maxWriteRetries: 3,
-  mtu: 20,
+  mtuNegotiation: {
+    enabled: true,
+    maxMtu: 512,
+    minMtu: 23,
+  },
   serviceId: SERVICE_UUID || undefined,
   writeIntervalMs: 20,
 }, {
@@ -74,6 +78,14 @@ const flow = new UniappPrinterDemoFlow(adapter, {
       pushLog(`details: ${serializeDetails(error.details)}`)
     }
     pushLog(`suggestion: ${view.action}`)
+  },
+  onMtuResolved: (resolved) => {
+    if (resolved.source === 'configured') {
+      pushLog(`mtu fixed payload=${resolved.chunkSize}`)
+      return
+    }
+    const attempts = resolved.attempts?.join(' > ') ?? '-'
+    pushLog(`mtu negotiated mtu=${resolved.negotiatedMtu} payload=${resolved.chunkSize} attempts=${attempts}`)
   },
 })
 
@@ -395,7 +407,7 @@ onUnload(() => {
         Omni BLE Printer Demo
       </view>
       <view class="hint">
-        默认自动发现可写特征；如需固定通道，可在页面顶部填写 UUID 常量。上传图片会自动缩放到打印可控尺寸。
+        默认自动发现可写特征并协商 MTU；如需固定通道，可在页面顶部填写 UUID 常量。上传图片会自动缩放到打印可控尺寸。
       </view>
 
       <button :disabled="scanning" @click="scanDevices">

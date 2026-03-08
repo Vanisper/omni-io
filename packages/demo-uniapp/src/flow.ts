@@ -14,10 +14,17 @@ import { BleTransport, type BleChunkLog, type BleTransportOptions } from '@omni-
 export interface DemoBleConfig {
   characteristicId?: string
   maxWriteRetries?: number
+  mtuNegotiation?: DemoMtuNegotiationOptions
   mtu?: number
   retryDelayMs?: number
   serviceId?: string
   writeIntervalMs?: number
+}
+
+export interface DemoMtuNegotiationOptions {
+  enabled?: boolean
+  maxMtu?: number
+  minMtu?: number
 }
 
 export interface DemoScanOptions {
@@ -44,12 +51,20 @@ export interface DemoHooks {
   onDeviceFound?: (device: BleDevice) => void
   onEndpointResolved?: (endpoint: DemoResolvedBleEndpoint) => void
   onError?: (view: UserFacingError, error: OmniIoError) => void
+  onMtuResolved?: (resolved: DemoResolvedMtu) => void
 }
 
 export interface DemoResolvedBleEndpoint {
   characteristicId: string
   serviceId: string
   source: 'auto' | 'configured'
+}
+
+export interface DemoResolvedMtu {
+  attempts?: number[]
+  chunkSize: number
+  negotiatedMtu?: number
+  source: 'configured' | 'negotiated'
 }
 
 const DEFAULT_SCAN_DURATION_MS = 3_000
@@ -136,10 +151,56 @@ export class UniappPrinterDemoFlow {
 
     try {
       await nextTransport.connect()
+      // https://blog.csdn.net/peijiajing/article/details/145826728
+      await sleep(2000)
+      const resolvedMtu = await this.resolveMtu(deviceId, nextTransport)
+      if (resolvedMtu) {
+        this.hooks.onMtuResolved?.(resolvedMtu)
+      }
       this.transport = nextTransport
       this.connectedDeviceId = deviceId
     } catch (error) {
       throw this.raise(error, 'ERR_BLE_CONNECT_FAILED', 'Failed to connect BLE device')
+    }
+  }
+
+  private async resolveMtu(deviceId: string, transport: BleTransport): Promise<DemoResolvedMtu | null> {
+    if (typeof this.bleConfig.mtu === 'number') {
+      const chunkSize = transport.setMtu(this.bleConfig.mtu)
+      return {
+        chunkSize,
+        source: 'configured',
+      }
+    }
+
+    const negotiationConfig = this.bleConfig.mtuNegotiation
+    if (negotiationConfig?.enabled === false) {
+      return null
+    }
+
+    if (!isMtuNegotiationCapable(this.adapter)) {
+      return null
+    }
+
+    const negotiationRequest: { maxMtu?: number; minMtu?: number } = {}
+    if (typeof negotiationConfig?.maxMtu === 'number') {
+      negotiationRequest.maxMtu = negotiationConfig.maxMtu
+    }
+    if (typeof negotiationConfig?.minMtu === 'number') {
+      negotiationRequest.minMtu = negotiationConfig.minMtu
+    }
+
+    const result = await this.adapter.negotiateMtu(deviceId, negotiationRequest)
+    if (!result) {
+      return null
+    }
+
+    const chunkSize = transport.setMtu(result.payloadSize)
+    return {
+      attempts: result.attempts,
+      chunkSize,
+      negotiatedMtu: result.mtu,
+      source: 'negotiated',
     }
   }
 
@@ -345,6 +406,27 @@ export class UniappPrinterDemoFlow {
   private sameUuid(left: string, right: string): boolean {
     return normalizeUuid(left) === normalizeUuid(right)
   }
+}
+
+interface MtuNegotiationResult {
+  attempts: number[]
+  mtu: number
+  payloadSize: number
+}
+
+interface MtuNegotiationCapableAdapter extends BaseAdapter {
+  negotiateMtu: (
+    deviceId: string,
+    options?: {
+      maxMtu?: number
+      minMtu?: number
+    },
+  ) => Promise<MtuNegotiationResult | null>
+}
+
+function isMtuNegotiationCapable(adapter: BaseAdapter): adapter is MtuNegotiationCapableAdapter {
+  const candidate = adapter as Partial<MtuNegotiationCapableAdapter>
+  return typeof candidate.negotiateMtu === 'function'
 }
 
 function sleep(ms: number): Promise<void> {
